@@ -1,0 +1,2969 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ball Escape Studio</title>
+<style>
+:root{color-scheme:dark;--page:#101416;--surface:#181e21;--line:#303a3e;--text:#edeae2;--muted:#a6b0ae;--accent:#a9cdb9;font:14px/1.45 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text)}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=number]{background:#141a1d;border:1px solid var(--line);border-radius:8px}
+button{padding:9px 13px;font-weight:650;cursor:pointer}
+button:hover:not(:disabled){background:#283534}
+#auto-fit[aria-pressed=true]{color:var(--accent);border-color:#547b6e;background:#243632}
+#auto-fit-note{color:var(--muted);font-size:12px;margin:6px 0}
+button:disabled,fieldset:disabled{opacity:.60;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+a{color:var(--accent)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px max(24px,calc((100vw - 1300px)/2));border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:clamp(21px,3vw,34px);font-weight:680;letter-spacing:-.05em}
+.studio-links{display:flex;align-items:center;justify-content:flex-end;gap:6px 14px;flex-wrap:wrap}
+.studio-links a{text-decoration:none;font-size:12px;padding:5px 0}
+.studio-links a:hover{text-decoration:underline}
+.viewport:focus-within{border-color:var(--accent)}
+main{width:min(1360px,100%);margin:auto;padding:17px 22px 26px;display:grid;grid-template-columns:215px minmax(250px,1fr) minmax(305px,372px);gap:18px}
+h2,h3,p{margin:0}
+h2{font-size:16px;font-weight:670;margin-bottom:8px}
+h3{font-size:12px;color:var(--muted);font-weight:600;margin:12px 0 6px}
+nav,.controls{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:12px}
+nav{align-self:start}
+nav button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:5px 7px;margin:2px 0;border-color:transparent;background:transparent;font-size:13px}
+.mode-thumb{display:block;flex:none;width:32px;height:29px;object-fit:cover;border-radius:4px;background:#101519}
+nav button[aria-pressed=true]{color:var(--accent);background:#253331;border-color:#446259}
+.stage{display:grid;gap:8px;align-content:start;justify-items:center;min-width:0}
+.stage h2{justify-self:start;margin:0;font-size:20px;letter-spacing:-.02em}
+#scene-description{min-height:1.55em;justify-self:start;color:var(--muted);font-size:12px}
+.viewport{width:min(100%,345px,42vh);aspect-ratio:9/16;overflow:hidden;background:#101519;border:1px solid #354045;border-radius:14px;box-shadow:0 12px 30px #0006}
+.viewport.split{aspect-ratio:9/8}
+.viewport.split.compact-footage{aspect-ratio:1080/730}
+#canvas{display:block;width:100%;height:100%;object-fit:cover}
+.scrub,.view-options{width:min(100%,345px);display:grid;gap:4px}
+.view-options label,.scrub label{font-size:12px;color:var(--muted)}
+#forecast{width:100%;color:var(--muted);font-size:12px}
+#reel-marks{width:100%;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+#reel-marks button{font-size:11px;padding:4px 7px}
+#reel-marks button[aria-current=true]{color:var(--accent);border-color:#446259}
+.reel-row{display:grid;grid-template-columns:minmax(0,1fr) 66px auto;gap:5px;margin:7px 0}
+.reel-row small{grid-column:1/-1}
+.reel-row button{padding:5px 8px}
+#reel-add{margin-top:7px}
+.bar{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.stage .bar{justify-content:center}
+#time{color:var(--muted);font-variant-numeric:tabular-nums;min-width:90px}
+#progress{margin-top:5px;width:min(100%,345px);accent-color:var(--accent);height:8px}
+#status{min-height:1.5em;color:var(--muted);font-size:12px;text-align:center}
+#result{min-height:32px}
+.primary{color:#15231d;background:var(--accent);border-color:transparent}
+.primary:hover:not(:disabled){background:#c1dccb}
+.controls{align-self:start;padding:13px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+section.block{padding:10px 0;border-top:1px solid var(--line)}
+section.block:first-child{padding-top:0;border-top:0}
+.metric{display:grid;gap:4px;margin:6px 0}
+.metric span{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+output{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:650}
+input[type=range]{width:100%;margin:1px 0;accent-color:var(--accent)}
+select,input[type=number]{padding:6px 8px;width:100%;min-height:34px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.grid label,.metric>span:first-child{font-size:12px;color:var(--muted)}
+.checks{display:flex;flex-wrap:wrap;gap:6px 12px;margin:9px 0 0;font-size:12px}
+.checks input{accent-color:var(--accent);vertical-align:middle}
+#swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:6px 0 9px}
+.swatch{width:100%;min-height:20px;padding:0;border:1px solid #ffffff24;border-radius:4px}
+.swatch[aria-pressed=true]{outline:1px solid var(--accent);outline-offset:1px}
+#palette-name{color:var(--accent);font-size:12px}
+#custom-palette{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:-2px 0 8px}
+#custom-palette input{width:100%;height:27px;border:1px solid var(--line);background:#151919;padding:0}
+[hidden]{display:none!important}
+small{font-size:12px;color:var(--muted)}
+@media(max-width:920px){main{grid-template-columns:165px minmax(205px,1fr) minmax(235px,290px);gap:11px;padding:12px}}
+@media(max-width:690px){main{grid-template-columns:1fr 1fr;gap:10px}.stage{grid-column:1/-1;grid-row:1}.viewport{width:min(100%,270px,40vh)}nav,.controls{padding:8px}#swatches{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:440px){header{padding:12px}main{grid-template-columns:1fr}nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 6px}nav h2,nav h3{grid-column:1/-1}nav h3{margin:4px 0 0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ball Escape Studio</h1>
+  <div class="studio-links">
+    <a class="studio-nav" href="/ClipFinder">Нарезка записи</a>
+    <a class="studio-nav" href="/ClipFinder/live">Прямой эфир</a>
+    <small>1080 × 1920</small>
+  </div>
+</header>
+<main>
+<nav aria-label="Режимы" id="modes"><h2>Режимы</h2></nav>
+<section class="stage" aria-labelledby="scene-title">
+  <h2 id="scene-title"></h2>
+  <p id="scene-description"></p>
+  <div id="viewport" class="viewport">
+    <canvas width="1080" height="1920" id="canvas" aria-label="Предпросмотр симуляции"></canvas>
+  </div>
+  <div class="view-options">
+    <label><input id="split-preview" type="checkbox"> Показать кадр как футаж снизу</label>
+    <label id="crop-setting" hidden>Вертикаль футажа<input id="crop-y" type="range" min="0" max="100" value="50"></label>
+  </div>
+  <div class="scrub">
+    <label>Позиция в ролике<input id="seek" type="range" min="0" max="30" step=".05" value="0"></label>
+  </div>
+  <div class="bar">
+    <button id="restart" type="button">Сначала</button>
+    <button id="play" type="button">Пауза</button>
+    <button id="sample" type="button" title="Проиграть 3 секунды с текущей позиции и поставить на паузу. У конца ролика проигрываются последние 3 секунды.">Фрагмент 3 с</button>
+    <span id="time">0,0 с</span>
+  </div>
+  <p id="forecast" aria-live="polite"></p>
+  <ol id="reel-marks" aria-label="Начало сцен"></ol>
+  <div class="bar">
+    <button id="export" class="primary" type="button">Экспорт видео</button>
+    <button id="cancel" type="button" hidden>Отменить</button>
+  </div>
+  <progress id="progress" max="1" value="0" hidden></progress>
+  <p id="status" role="status"></p>
+  <div id="result" class="bar"></div>
+</section>
+<aside class="controls">
+<fieldset id="settings">
+  <section class="block">
+    <h2>Движение</h2>
+    <button id="auto-fit" type="button" aria-pressed="false">Автонастройка</button>
+    <p id="auto-fit-note" class="hint" role="status" hidden></p>
+    <div id="motion"></div>
+  </section>
+  <section class="block">
+    <h2>Цвет и кадр</h2>
+    <span id="palette-name"></span>
+    <div id="swatches" role="group" aria-label="Палитра"></div>
+    <div id="custom-palette" hidden></div>
+    <div class="grid">
+      <label>Смена цвета
+        <select id="colorMode"><option value="bounce">При отскоке</option><option value="flow">Плавно по времени</option><option value="still">Один оттенок</option></select>
+      </label>
+      <label>Фон
+        <select id="background"><option value="ink">Графит</option><option value="navy">Глубокий синий</option><option value="smoke">Сумерки</option><option value="black">Чёрный</option><option value="paper">Бумага</option></select>
+      </label>
+    </div>
+    <div id="color-settings"></div>
+    <div class="checks">
+      <label><input id="hud" type="checkbox"> Счётчик</label>
+      <label><input id="trail" type="checkbox"> Короткий след</label>
+      <label><input id="sound" type="checkbox"> Ноты в предпросмотре</label>
+    </div>
+  </section>
+  <section class="block">
+    <h2>Запись</h2>
+    <div class="grid">
+      <label>Длительность, с<input id="duration" type="number" min="15" max="120" step="1"></label>
+      <label>Кадров в секунду<select id="fps"><option value="30">30</option><option value="60">60</option></select></label>
+    </div>
+    <div class="checks">
+      <label id="finale-setting"><input id="autoFinale" type="checkbox"> Развязка в конце ролика</label>
+      <label><input id="exportSound" type="checkbox"> Ноты в скачанном видео</label>
+    </div>
+    <label class="metric"><span>Вариант траектории</span><input id="seed" type="number" min="1" max="9999999" step="1"></label>
+    <button id="new-seed" type="button">Новая траектория</button>
+  </section>
+  <section class="block">
+    <h2>Последовательность сцен</h2>
+    <div class="checks"><label><input id="continue-scenes" type="checkbox"> Продолжать после финала</label></div>
+    <label class="metric"><span>Первая сцена, до секунд</span><input id="first-limit" type="number" min="3" max="120" step="1" placeholder="Автоматически"></label>
+    <div id="reel-rows"></div>
+    <label class="metric"><span>Следующий режим</span><select id="next-mode"></select></label>
+    <button id="reel-add" type="button">Добавить сцену</button>
+  </section>
+</fieldset>
+</aside>
+</main>
+<script>
+'use strict';
+
+function makeMotion(scene) {
+  switch(scene.mode) {
+    case 'mosaic': return new Mosaic(scene);
+    case 'orbit': return new Orbit(scene);
+    case 'wall': return new BrickTrap(scene);
+    case 'escape': return new RingEscape(scene);
+    case 'spring': return new SpringEscape(scene);
+    default: return null;
+  }
+}
+
+function motionHit(scene) {
+  scene.hits++;
+  scene.bounceColor();
+  scene.note();
+}
+
+class Mosaic {
+  constructor(scene) {
+    const {tileSize,mosaicBall}=scene.settings;
+    this.cell=tileSize;
+    this.rowHeight=tileSize*Math.sqrt(.75);
+    this.limit=399;
+    this.tiles=[];
+    this.grid=new Map();
+    this.lit=[];
+    for(let row=-16;row<=16;row++) for(let col=-20;col<=20;col++) {
+      const x=tileSize*(col+row*.5),y=this.rowHeight*row;
+      if(x*x+y*y>this.limit*this.limit) continue;
+      const tile={x,y,lit:false};
+      this.tiles.push(tile);
+      this.grid.set(row*64+col,tile);
+    }
+    scene.ball.r=tileSize*mosaicBall/2;
+    this.paint(scene);
+  }
+
+  paint(scene) {
+    const b=scene.ball,single=b.r<=this.cell/2;
+    const reach=single?1:Math.ceil(b.r/this.rowHeight)+1;
+    const row=Math.round(b.y/this.rowHeight),tint=scene.colorAt();
+    let nearest=null,nearestDistance=(this.cell/Math.sqrt(3))**2;
+    for(let y=row-reach;y<=row+reach;y++) {
+      const col=Math.round(b.x/this.cell-y*.5);
+      for(let x=col-reach;x<=col+reach;x++) {
+        const tile=this.grid.get(y*64+x);
+        if(!tile) continue;
+        const distance=(tile.x-b.x)**2+(tile.y-b.y)**2;
+        if(single) {
+          if(distance<=nearestDistance) {
+            nearest=tile;
+            nearestDistance=distance;
+          }
+        } else if(!tile.lit&&distance<=b.r*b.r) this.light(tile,scene.time,tint);
+      }
+    }
+    if(nearest&&!nearest.lit) this.light(nearest,scene.time,tint);
+  }
+
+  light(tile,time,tint) {
+    tile.lit=true;tile.time=time;tile.tint=tint;
+    this.lit.push(tile);
+  }
+
+  aimForUnlit(ball) {
+    let best=null, nearest=Infinity;
+    for(const tile of this.tiles) {
+      if(tile.lit) continue;
+      const distance=(tile.x-ball.x)**2+(tile.y-ball.y)**2;
+      if(distance<nearest) {
+        nearest=distance;
+        best=tile;
+      }
+    }
+    return best;
+  }
+
+  step(scene) {
+    const b=scene.ball;
+    advanceDisk(b,STEP,434,()=>{
+      motionHit(scene);
+      if(scene.settings.autoFit) {
+        const tile=this.aimForUnlit(b);
+        if(tile) {
+          const angle=Math.atan2(tile.y-b.y,tile.x-b.x);
+          b.vx=scene.settings.speed*Math.cos(angle);
+          b.vy=scene.settings.speed*Math.sin(angle);
+          return;
+        }
+      }
+      rotate(b,(scene.random()-.5)*.72);
+    });
+    if(scene.time-(this.lastPaint??-1)>=1/60) {
+      this.lastPaint=scene.time;
+      this.paint(scene);
+      if(this.lit.length===this.tiles.length) scene.finish();
+    }
+  }
+}
+
+const ORBIT_SHAPES=[
+  ['heart','Сердце'],['butterfly','Бабочка'],['clover','Клевер'],
+  ['hourglass','Песочные часы'],['moon','Полумесяц'],['trefoil','Трилистник'],
+];
+
+function orbitOutline(shape,angle) {
+  const x=Math.cos(angle),y=Math.sin(angle);
+  if(shape==='heart') return {x:23*y**3,y:-(13*x-5*Math.cos(2*angle)-2*Math.cos(3*angle)-Math.cos(4*angle))*20-46};
+  if(shape==='butterfly') {
+    const radius=77*(Math.exp(Math.cos(angle))-2*Math.cos(4*angle)+Math.sin(angle)**5*.28);
+    return {x:radius*y*1.13,y:-radius*x};
+  }
+  if(shape==='hourglass') return {x:305*x,y:278*Math.sin(2*angle)};
+  if(shape==='moon') {
+    const phase=angle/TAU;
+    if(phase<=.5) {
+      const curve=mix(-Math.PI/2,Math.PI/2,phase*2);
+      return {x:-330*Math.cos(curve)+76,y:328*Math.sin(curve)};
+    }
+    const curve=mix(Math.PI/2,-Math.PI/2,(phase-.5)*2);
+    return {x:-117*Math.cos(curve)+76,y:328*Math.sin(curve)};
+  }
+  const radius=214+144*Math.cos(angle*(shape==='clover'?4:3));
+  return {x:Math.cos(angle-Math.PI/2)*radius,y:Math.sin(angle-Math.PI/2)*radius};
+}
+
+class Orbit {
+  constructor(scene) {
+    const {settings:s,ball}=scene;
+    this.shape=s.orbitShape==='surprise'?ORBIT_SHAPES[Math.floor(scene.random()*ORBIT_SHAPES.length)][0]:s.orbitShape;
+    this.path=Array.from({length:289},(_,i)=>orbitOutline(this.shape,i*TAU/288));
+    if(s.autoFit) {
+      this.distances=[0];
+      for(let index=1;index<this.path.length;index++) {
+        const a=this.path[index-1],b=this.path[index];
+        this.distances.push(this.distances.at(-1)+Math.hypot(b.x-a.x,b.y-a.y));
+      }
+      this.traceLength=this.distances.at(-1);
+      this.flight=0;
+      this.pathIndex=0;
+      this.approach=this.traceLength*3.4;
+      this.blendDistance=260;
+    }
+    this.revealStart=s.autoFit?this.approach/s.speed:s.duration-Math.min(4.5,Math.max(1.75,s.duration*.29));
+    this.finalAt=s.duration-.62;
+    this.progress=0;
+    this.angle=scene.random()*TAU;
+    this.traces=[];
+    this.lastTrace=-1;
+    this.lastBeat=-1;
+    ball.r=18;
+    this.place(scene);
+  }
+
+  place(scene) {
+    const {time,ball}=scene;
+    const wave=114*Math.sin(this.angle*.71+2.4);
+    const x=(230+wave)*Math.cos(this.angle);
+    const y=(260-wave*.42)*Math.sin(this.angle*1.38);
+    if(this.distances) {
+      const along=Math.max(0,this.flight-this.approach-this.blendDistance);
+      const blend=ease((this.flight-this.approach)/this.blendDistance);
+      while(this.pathIndex<this.path.length-2&&along>this.distances[this.pathIndex+1]) this.pathIndex++;
+      const index=this.pathIndex,from=this.path[index],to=this.path[index+1];
+      const fraction=clamp((along-this.distances[index])/(this.distances[index+1]-this.distances[index]),0,1);
+      ball.x=mix(x,mix(from.x,to.x,fraction),blend);
+      ball.y=mix(y,mix(from.y,to.y,fraction),blend);
+      this.progress=(index+fraction)/(this.path.length-1);
+      return;
+    }
+    if(time<this.revealStart) {
+      ball.x=x;ball.y=y;
+      return;
+    }
+    const lead=Math.min(.48,(this.finalAt-this.revealStart)*.29);
+    const blend=ease((time-this.revealStart)/lead);
+    this.progress=clamp((time-this.revealStart-lead)/(this.finalAt-this.revealStart-lead),0,1);
+    const index=this.progress*(this.path.length-1);
+    const from=this.path[Math.floor(index)],to=this.path[Math.min(this.path.length-1,Math.floor(index)+1)];
+    ball.x=mix(x,mix(from.x,to.x,index%1),blend);
+    ball.y=mix(y,mix(from.y,to.y,index%1),blend);
+  }
+
+  step(scene) {
+    const travel=scene.settings.speed*STEP;
+    if(this.distances) this.flight+=travel;
+    this.angle+=travel/320;
+    this.place(scene);
+    const beat=Math.floor(this.angle*2/Math.PI);
+    if(beat!==this.lastBeat) {
+      this.lastBeat=beat;
+      motionHit(scene);
+    }
+    if(scene.time<this.revealStart+.3&&scene.time-this.lastTrace>=.026) {
+      this.lastTrace=scene.time;
+      this.traces.push({x:scene.ball.x,y:scene.ball.y,tint:scene.colorAt(),time:scene.time});
+    }
+    if(this.progress>=1) {
+      motionHit(scene);
+      scene.finish();
+    }
+  }
+}
+
+// "Ode to Joy" in C, with pitches measured in semitones above G3.
+const BRICK_MELODY=[
+  9,9,10,12,12,10,9,7,5,5,7,9,9,7,7,
+  9,9,10,12,12,10,9,7,5,5,7,9,7,5,5,
+];
+
+// The wall has one inner edge. Each sample has an independent radial depth.
+const BRICK_SLICES=192;
+const BRICK_ANGLES=Array.from({length:BRICK_SLICES},(_,i)=>i*(2*Math.PI/BRICK_SLICES));
+const BRICK_RAYS=BRICK_ANGLES.map(angle=>({x:Math.cos(angle),y:Math.sin(angle)}));
+const BRICK_GROWTH_TIME=.26;
+
+class BrickTrap {
+  constructor(scene) {
+    this.wall=BRICK_RAYS.map(()=>({from:0,target:0,hit:-1,x:0,y:0}));
+    this.changedAt=-1;
+    this.sampledAt=-2;
+    this.coverage=0;
+    this.sampleContour(0);
+    const {ball:b}=scene,angle=scene.random()*TAU;
+    b.r=28;
+    b.x=Math.cos(angle)*(RADIUS-b.r-68);
+    b.y=Math.sin(angle)*(RADIUS-b.r-68);
+    const heading=angle+.52;
+    b.vx=Math.cos(heading)*scene.settings.speed;
+    b.vy=Math.sin(heading)*scene.settings.speed;
+  }
+
+  depth(slice,time) {
+    return mix(slice.from,slice.target,ease((time-slice.hit)/BRICK_GROWTH_TIME));
+  }
+
+  sampleContour(time) {
+    if(this.sampledAt>=this.changedAt+BRICK_GROWTH_TIME) return;
+    this.sampledAt=time;
+    let freeArea=0;
+    for(let i=0;i<BRICK_SLICES;i++) {
+      const slice=this.wall[i],ray=BRICK_RAYS[i];
+      const radius=RADIUS-this.depth(slice,time);
+      slice.x=ray.x*radius;
+      slice.y=ray.y*radius;
+      slice.depth=RADIUS-radius;
+      freeArea+=radius**2;
+    }
+    this.coverage=1-freeArea/(BRICK_SLICES*RADIUS**2);
+  }
+
+  contact(scene,hit) {
+    const {bricks:size,wallGrowth,wallShrink=3}=scene.settings;
+    const b=scene.ball;
+    scene.hits++;
+    scene.bounceColor();
+    scene.note(BRICK_MELODY[(scene.hits-1)%BRICK_MELODY.length],hit.time);
+    b.r=Math.max(7,b.r*(1-wallShrink/100));
+    this.hit={...hit,tint:scene.colorAt()};
+    const angle=Math.atan2(hit.y,hit.x);
+    const base=RADIUS-Math.hypot(hit.x,hit.y);
+    const gain=base>size*.15?size*wallGrowth:size;
+    const peak=base+gain;
+    const width=.17+Math.min(.86,peak/RADIUS)*1.22;
+    const cap=RADIUS-Math.max(9,b.r*1.15);
+    let freeArea=0;
+    for(let i=0;i<BRICK_SLICES;i++) {
+      const slice=this.wall[i];
+      const position=Math.max(0,1-Math.abs(angleDelta(angle,BRICK_ANGLES[i]))/width);
+      const taper=position*position*(2-position);
+      const depth=Math.min(cap,Math.max(peak*taper,slice.target+gain*taper*.81));
+      if(depth>slice.target+.015) this.raise(slice,depth,hit.time);
+      freeArea+=(RADIUS-slice.target)**2;
+    }
+    this.changedAt=hit.time;
+    if(freeArea/(BRICK_SLICES*RADIUS**2)<.018) {
+      this.sealedAt=hit.time;
+      for(const slice of this.wall) this.raise(slice,RADIUS,hit.time);
+    }
+  }
+
+  raise(slice,target,time) {
+    slice.from=this.depth(slice,time);
+    slice.target=target;
+    slice.hit=time;
+  }
+
+  firstImpact(b,seconds) {
+    const rim=wallIntersection(b,RADIUS-b.r);
+    let flight=Math.min(seconds,rim),hit=null;
+    const range=b.r+Math.hypot(b.vx,b.vy)*flight+1;
+    const speedSquared=b.vx*b.vx+b.vy*b.vy;
+    for(let i=0;i<BRICK_SLICES;i++) {
+      const start=this.wall[i],end=this.wall[(i+1)%BRICK_SLICES];
+      if(start.depth<.1&&end.depth<.1) continue;
+      if(b.x+range<Math.min(start.x,end.x)||b.x-range>Math.max(start.x,end.x)||
+         b.y+range<Math.min(start.y,end.y)||b.y-range>Math.max(start.y,end.y)) continue;
+      const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
+      const nx=dy/length,ny=-dx/length;
+      const x=b.x-start.x,y=b.y-start.y;
+      const approach=b.vx*nx+b.vy*ny,normal=x*nx+y*ny;
+      const edgeTime=approach>0?Math.max(0,-b.r-normal)/approach:Infinity;
+      if(edgeTime<flight&&normal<b.r) {
+        const offset=((x+b.vx*edgeTime)*dx+(y+b.vy*edgeTime)*dy)/length**2;
+        if(offset>=0&&offset<=1) {
+          flight=edgeTime;
+          hit={flight,nx,ny,x:start.x+offset*dx,y:start.y+offset*dy};
+        }
+      }
+      // A sharp tip can touch the ball between the normals of two edges.
+      const projection=-(x*b.vx+y*b.vy),distance=x*x+y*y-b.r*b.r;
+      const discriminant=projection*projection-speedSquared*distance;
+      if(projection<=0||discriminant<=0) continue;
+      const tipTime=Math.max(0,distance)/(projection+Math.sqrt(discriminant));
+      if(tipTime>=flight) continue;
+      const awayX=x+b.vx*tipTime,awayY=y+b.vy*tipTime;
+      const separation=Math.hypot(awayX,awayY);
+      if(separation<1e-8||(distance<0&&awayX*start.x+awayY*start.y>=0)) continue;
+      flight=tipTime;
+      hit={flight,nx:-awayX/separation,ny:-awayY/separation,x:start.x,y:start.y};
+    }
+    if(hit||rim>seconds) return hit;
+    const scale=1/(RADIUS-b.r);
+    const nx=(b.x+b.vx*rim)*scale,ny=(b.y+b.vy*rim)*scale;
+    return {flight:rim,nx,ny,x:nx*RADIUS,y:ny*RADIUS};
+  }
+
+  containBall(b) {
+    // A growing face can move across the ball between two simulation steps.
+    const distance=Math.hypot(b.x,b.y);
+    if(distance<1e-8) return;
+    const angle=(Math.atan2(b.y,b.x)+TAU)%TAU;
+    const index=Math.floor(angle*BRICK_SLICES/TAU)%BRICK_SLICES;
+    const start=this.wall[index],end=this.wall[(index+1)%BRICK_SLICES];
+    const cross=b.x*(end.y-start.y)-b.y*(end.x-start.x);
+    const edge=start.depth<.1&&end.depth<.1?RADIUS:(start.x*end.y-start.y*end.x)*distance/cross;
+    if(distance>edge) {
+      const scale=Math.max(0,edge-b.r)/distance;
+      b.x*=scale;
+      b.y*=scale;
+    }
+  }
+
+  step(scene) {
+    const {ball:b,time}=scene;
+    if(this.sealedAt!==undefined) {
+      this.sampleContour(time);
+      if(time>=this.sealedAt+BRICK_GROWTH_TIME) scene.finish();
+      return;
+    }
+    this.sampleContour(time-STEP);
+    this.containBall(b);
+    let remaining=STEP;
+    for(let i=0;i<4&&remaining>1e-8&&this.sealedAt===undefined;i++) {
+      const hit=this.firstImpact(b,remaining);
+      if(!hit) {
+        b.x+=b.vx*remaining;
+        b.y+=b.vy*remaining;
+        this.containBall(b);
+        break;
+      }
+      remaining-=hit.flight;
+      reflect(b,hit.nx,hit.ny);
+      this.contact(scene,{...hit,time:time-remaining});
+      b.x=hit.x-hit.nx*(b.r+.3);
+      b.y=hit.y-hit.ny*(b.r+.3);
+      this.containBall(b);
+    }
+    this.sampleContour(time);
+    if(this.sealedAt===undefined) this.containBall(b);
+  }
+}
+
+class RingEscape {
+  constructor(scene) {
+    const {settings:s,ball:b}=scene;
+    this.width=s.escapeGap*Math.PI/180;
+    this.passed=0;
+    this.direction=1;
+    this.breaks=[];
+    this.rings=Array.from({length:s.escapeRings},(_,i)=>({
+      radius:mix(116,395,i/(s.escapeRings-1)), angle:scene.random()*TAU+(s.escapePhases?.[i]??0),
+    }));
+    b.x=-47;b.y=26;b.r=18;
+  }
+
+  step(scene) {
+    const {ball:b,time}=scene;
+    const ring=this.rings[this.passed];
+    if(!ring) {
+      b.x+=b.vx*STEP;b.y+=b.vy*STEP;
+      if(b.x*b.x+b.y*b.y>431*431) scene.finish();
+      return;
+    }
+    const rotation=this.direction*.51*STEP;
+    for(let i=this.passed;i<this.rings.length;i++) this.rings[i].angle+=rotation;
+    advanceDisk(b,STEP,ring.radius,(nx,ny)=>{
+      motionHit(scene);
+      const heading=Math.atan2(ny,nx);
+      if(this.gapOpen(ring,heading,b.r)) {
+        this.breaks.push({radius:ring.radius,angle:ring.angle,heading,time,tint:scene.colorAt(),direction:this.direction});
+        this.passed++;
+        this.direction*=-1;
+        return false;
+      }
+      rotate(b,(scene.random()-.5)*.11);
+    });
+  }
+
+  gapOpen(ring,heading,ballRadius) {
+    return Math.abs(angleDelta(ring.angle,heading))<this.width*.5-Math.asin(ballRadius/ring.radius);
+  }
+}
+
+const SPRING_RADIUS=437;
+const SPRING_GATE=3.38;
+const SHARD_RADIUS=11;
+
+function springLaunchAngle(seed) {
+  const random=randomFrom(seed);
+  random();
+  return 1.06+random()*.61;
+}
+
+class SpringEscape {
+  constructor(scene) {
+    const {settings}=scene;
+    this.gap=settings.springGap*Math.PI/180;
+    this.contacts=[];
+    this.escaped=false;
+    // The scene has already used its first random sample for the generic ball.
+    const heading=settings.springAngle??springLaunchAngle(settings.seed);
+    this.launch=disk(-42,-114,23,settings.speed,heading);
+    this.respawnAt=null;
+    this.lastDeflection=null;
+    Object.assign(scene.ball,this.launch);
+  }
+
+  step(scene) {
+    const {ball:b,settings:s,time}=scene;
+    if(this.respawnAt!==null) {
+      if(time<this.respawnAt) return;
+      Object.assign(b,this.launch);
+      Object.assign(scene.previous,b);
+      this.respawnAt=null;
+    }
+    applyGravity(b,s);
+    if(this.escaped) {
+      b.x+=b.vx*STEP;b.y+=b.vy*STEP;
+      if(Math.hypot(b.x,b.y)>SPRING_RADIUS+94) scene.finish();
+      return;
+    }
+    let remaining=STEP;
+    for(let contact=0;contact<4&&remaining>0;contact++) {
+      const impact=this.shardContact(b,remaining);
+      if(!impact||impact.time>=wallIntersection(b,SPRING_RADIUS-b.r)) break;
+      remaining-=impact.time;
+      b.x+=b.vx*impact.time;b.y+=b.vy*impact.time;
+      const {x,y}=impact.shard;
+      const distance=Math.hypot(x-b.x,y-b.y);
+      const nx=(x-b.x)/distance,ny=(y-b.y)/distance;
+      reflect(b,nx,ny);
+      b.x-=nx*.001;b.y-=ny*.001;
+      this.lastDeflection={x:b.x,y:b.y,time,tint:impact.shard.tint,shard:impact.shard};
+      scene.note();
+    }
+    advanceDisk(b,remaining,SPRING_RADIUS,(nx,ny)=>{
+      const heading=Math.atan2(ny,nx);
+      const clearance=this.gap/2-Math.asin(b.r/SPRING_RADIUS);
+      if(Math.abs(angleDelta(heading,SPRING_GATE))<clearance) {
+        this.escaped=true;
+        scene.note();
+        return false;
+      }
+      motionHit(scene);
+      // The remnant settles to one side of the impact. Its position and normal
+      // stay fixed so every subsequent launch repeats the same rebounds.
+      const offset=12;
+      this.contacts.push({x:b.x-ny*offset,y:b.y+nx*offset,heading,time,tint:scene.colorAt()});
+      this.respawnAt=time+.17;
+      b.vx=0;b.vy=0;
+    });
+  }
+
+  shardContact(ball,seconds) {
+    const {x,y,vx,vy,r}=ball;
+    const separation=(r+SHARD_RADIUS)**2,speedSquared=vx*vx+vy*vy;
+    let first=null;
+    for(const shard of this.contacts) {
+      const dx=x-shard.x,dy=y-shard.y;
+      const projection=dx*vx+dy*vy;
+      if(projection>=0) continue;
+      const discriminant=projection**2-speedSquared*(dx*dx+dy*dy-separation);
+      if(discriminant<0) continue;
+      const time=(-projection-Math.sqrt(discriminant))/speedSquared;
+      if(time>=0&&time<=seconds&&(!first||time<first.time)) first={shard,time};
+    }
+    return first;
+  }
+}
+
+const TAU=2*Math.PI;
+const STEP=1/240;
+const WIDTH=1080, HEIGHT=1920, RADIUS=459;
+const MODES=[
+  {id:'mosaic',group:'Новые сцены',name:'Световая мозаика',text:'Шар зажигает клетки по пути. Когда мозаика заполнена, по ней проходит световая волна.'},
+  {id:'orbit',group:'Новые сцены',name:'Орбитальная розетка',text:'Шар оставляет короткие следы. Итоговый силуэт открывается в конце сцены.'},
+  {id:'ring',group:'Кольца',name:'Побег из колец',text:'Счётчик уменьшается с каждым пройденным кольцом. Шар отражается от сплошных участков дуг.'},
+  {id:'escape',group:'Кольца',name:'Ловушка колец',text:'Шар проходит через зазор, и все оставшиеся кольца одновременно разворачиваются.'},
+  {id:'spring',group:'Кольца',name:'Эффект бабочки',text:'Шар падает с одной точки. Каждый разбитый шар меняет траекторию следующего, пока тот не найдёт выход.'},
+  {id:'grow',group:'Траектория',name:'Растущий шар',text:'Шар растёт при ударах и раскалывает окружность.'},
+  {id:'speed',group:'Траектория',name:'Разгон',text:'Удары ускоряют шар, пока он не достигнет предела.'},
+  {id:'paint',group:'Траектория',name:'Цветная лента',text:'След закрашивает диск, а в финале круг разлетается на маленькие шарики.'},
+  {id:'strings',group:'Траектория',name:'Нити',text:'С каждым отскоком новая нить тянется от стенки к шарику.'},
+  {id:'wall',group:'Траектория',name:'Кирпичная ловушка',text:'От ударов шар сжимается, а из стенки внутрь растут ребристые конусы.'},
+];
+
+const noteScale=[0,2,4,7,9,12,14,16,19,21,24,26];
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+const mix=(from,to,p)=>from+(to-from)*p;
+const ease=p=>{const f=clamp(p,0,1);return f*f*(3-2*f);};
+const angleDelta=(angle,target)=>Math.atan2(Math.sin(target-angle),Math.cos(target-angle));
+const ringMode=mode=>mode==='ring';
+const supportsGravity=mode=>ringMode(mode)||mode==='escape'||mode==='spring'||mode==='strings'||mode==='wall';
+const hasFinale=mode=>ringMode(mode)||mode==='grow'||mode==='speed'||mode==='paint'||mode==='orbit'||mode==='mosaic'||mode==='wall'||mode==='escape'||mode==='spring';
+const supportsTrail=mode=>ringMode(mode)||mode==='escape'||mode==='grow'||mode==='speed';
+const finaleTime=duration=>duration-1.6;
+
+function paintRadius(radius,settings) {
+  const width=settings.trailWidth;
+  const progress=settings.autoFit?ease((radius/RADIUS-.64)/.30):0;
+  return radius*mix(width,Math.max(1,width),progress);
+}
+
+function randomFrom(value) {
+  let seed=value>>>0;
+  return ()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  };
+}
+
+function disk(x,y,r,speed,direction,tag=0) {
+  return {x,y,r,vx:Math.cos(direction)*speed,vy:Math.sin(direction)*speed,tag,life:Infinity};
+}
+
+function wallIntersection(body,boundary) {
+  const x=body.x,y=body.y,vx=body.vx,vy=body.vy;
+  const squareSpeed=vx*vx+vy*vy;
+  const projection=x*vx+y*vy;
+  const remaining=Math.max(0,boundary*boundary-x*x-y*y);
+  return (-projection+Math.sqrt(projection*projection+squareSpeed*remaining))/Math.max(.0001,squareSpeed);
+}
+
+function reflect(body,nx,ny) {
+  const outward=body.vx*nx+body.vy*ny;
+  if (outward<=0) return;
+  body.vx-=2*outward*nx;
+  body.vy-=2*outward*ny;
+}
+
+function rotate(body,angle) {
+  const {vx,vy}=body,cos=Math.cos(angle),sin=Math.sin(angle);
+  body.vx=vx*cos-vy*sin;
+  body.vy=vx*sin+vy*cos;
+}
+
+function setSpeed(body,speed) {
+  const ratio=speed/Math.max(.001,Math.hypot(body.vx,body.vy));
+  body.vx*=ratio;
+  body.vy*=ratio;
+}
+
+function applyGravity(ball,{gravity,speed}) {
+  if(gravity<=0) return;
+  ball.vy+=gravity*speed*speed/700*STEP;
+  if(Math.hypot(ball.vx,ball.vy)>speed*1.65) setSpeed(ball,speed*1.65);
+}
+
+// Solve the contact along the current flight, then use the remaining part of the step.
+function advanceDisk(body,seconds,arena,onContact) {
+  const limit=Math.max(2,arena-body.r);
+  const limitSquared=limit*limit;
+  const oldSquared=body.x*body.x+body.y*body.y;
+  if(oldSquared>limitSquared) {
+    const scale=limit/Math.sqrt(oldSquared);
+    body.x*=scale;
+    body.y*=scale;
+  }
+  const x=body.x+body.vx*seconds,y=body.y+body.vy*seconds;
+  if(x*x+y*y<limitSquared) {
+    body.x=x;body.y=y;
+    return;
+  }
+  const impact=wallIntersection(body,limit);
+  if (impact>seconds) {
+    body.x+=body.vx*seconds;
+    body.y+=body.vy*seconds;
+    return;
+  }
+  body.x+=body.vx*impact;
+  body.y+=body.vy*impact;
+  const length=Math.max(.001,Math.hypot(body.x,body.y));
+  const nx=body.x/length,ny=body.y/length;
+  const {vx,vy}=body;
+  reflect(body,nx,ny);
+  if(onContact?.(nx,ny)===false) {
+    body.vx=vx;
+    body.vy=vy;
+  }
+  const rest=seconds-impact;
+  body.x+=body.vx*rest;
+  body.y+=body.vy*rest;
+}
+
+const RING_BASE_RADIUS=137;
+const RING_DISPLAY_SPACING=2.35;
+const ringSpacing=count=>Math.min(RING_DISPLAY_SPACING,360/count);
+const ringRadius=(index,spacing)=>RING_BASE_RADIUS+index*spacing;
+
+function ringArc(ring,settings,index) {
+  const section=Math.floor(index/settings.batch);
+  const half=settings.gap*Math.PI/360;
+  const align=ease((index/Math.max(1,settings.rings-1)-.74)/.26);
+  const offset=(section%2)*(half*1.75+.29)*(1-.88*align);
+  const stagger=(.068*Math.sin(index*1.73)+.038*Math.sin(index*.27))*(1-.65*align);
+  return {angle:ring.gap+offset+stagger,half};
+}
+
+function defaultsFor(id) {
+  const speeds={ring:475,escape:480,spring:720,grow:425,speed:370,paint:460,strings:430,wall:460,mosaic:590,orbit:580};
+  const palettes={ring:'eclipse',escape:'frost',spring:'springfire',grow:'oxide',speed:'laser',paint:'glasswork',strings:'tide',
+    wall:'limestone',mosaic:'prism',orbit:'oxide'};
+  return {
+    mode:id,speed:speeds[id],duration:30,fps:60,seed:4381,palette:palettes[id],
+    colors:['#75b9ab','#94a7db','#d59bbf','#e3ad86','#c9cf97'],colorMode:'bounce',
+    background:id==='ring'||id==='spring'?'black':'ink',hud:true,trail:true,saturation:1,sound:false,exportSound:false,autoFinale:true,autoFit:false,
+    rings:1991,batch:128,gap:54,gravity:id==='spring'?.4:0,growth:1.13,cap:2.55,thread:.85,springGap:24,
+    bricks:57,wallGrowth:.4,wallShrink:3,escapeRings:6,escapeGap:46,threadWidth:4,trailWidth:1,tileSize:45,mosaicBall:1,orbitShape:"surprise",ribbon:2.4,
+  };
+}
+
+class Scene {
+  constructor(settings) {
+    this.settings={...settings,colors:[...settings.colors]};
+    this.mode=settings.mode;
+    this.time=0;
+    this.random=randomFrom(settings.seed);
+    this.visualRandom=randomFrom(settings.seed^0x9e3779b9);
+    this.ball=disk(-124,72,settings.mode==='paint'?15:17,settings.speed,
+      -1.05+this.random()*1.7);
+    this.initialRadius=this.ball.r;
+    this.previous={...this.ball};
+    this.radiusGoal=this.ball.r;
+    this.hits=0;
+    this.lastContact=-1;
+    this.impact=null;
+    this.events=[];
+    this.finishedAt=null;
+    this.ballColor=0;
+    this.colorFrom=0;
+    this.colorTime=0;
+    this.trail=[];
+    this.ink=[];
+    this.lastStamp=null;
+    this.strings=[];
+    this.dust=[];
+    this.ringDeadline=settings.ringDeadline??settings.duration-1.9;
+    this.ring={count:0,gap:-Math.PI*.53,last:-10,ricochets:0,camera:RING_BASE_RADIUS,passes:[]};
+    this.motion=makeMotion(this);
+    if(this.motion) Object.assign(this.previous,{x:this.ball.x,y:this.ball.y,r:this.ball.r});
+    if (ringMode(this.mode)) {
+      Object.assign(this.ball,{x:-82,y:42,r:10});
+      if(settings.rings>settings.batch) {
+        const {vx,vy}=this.ball,bearing=Math.atan2(vy,vx);
+        const start=RING_BASE_RADIUS*.58;
+        this.ball.x=start*Math.cos(bearing-.22);
+        this.ball.y=start*Math.sin(bearing-.22);
+        const flight=wallIntersection(this.ball,RING_BASE_RADIUS);
+        this.ring.gap=Math.atan2(this.ball.y+vy*flight,this.ball.x+vx*flight);
+      }
+      this.previous={...this.ball};
+    }
+    if(this.mode==='paint') {
+      this.coverage=new PaintCoverage();
+      this.paintStamp(true);
+    }
+  }
+
+  colorAt(time=this.time) {
+    if(this.settings.colorMode==='still') return 0;
+    if(this.settings.colorMode==='flow') return time*.58;
+    return mix(this.colorFrom,this.ballColor,ease((time-this.colorTime)/.23));
+  }
+
+  bounceColor() {
+    if (this.settings.colorMode!=='bounce') return;
+    if (this.hits>1&&this.time-this.colorTime<.14) return;
+    this.colorFrom=this.colorAt();
+    this.ballColor+=1;
+    this.colorTime=this.time;
+  }
+
+  note(pitch=noteScale[this.hits%noteScale.length],time=this.time) {
+    if (this.mode==='wall'||time-(this.events.at(-1)?.time??-1)>.095) {
+      this.events.push({time,pitch});
+    }
+  }
+
+  finish() {
+    if (this.finishedAt!==null) return;
+    this.finishedAt=this.time;
+    if(['orbit','mosaic','wall','escape','strings','spring','ring'].includes(this.mode)) return;
+    const ring=RADIUS;
+    const burst=this.mode==='grow'||this.mode==='paint',count=burst?154:48;
+    for(let i=0;i<count;i++) {
+      const angle=i*TAU/count+(burst?this.visualRandom()*.14:0);
+      const origin=burst?(i%4===0?90+this.visualRandom()*230:ring-28):ring;
+      const speed=burst?85+this.visualRandom()*365:62+this.visualRandom()*115;
+      this.dust.push({x:Math.cos(angle)*origin,y:Math.sin(angle)*origin,
+        vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,r:burst?2.8+this.visualRandom()*8:1+this.visualRandom()*3,
+        tint:this.colorAt()+i*.09,life:.65+this.visualRandom()*(burst?.8:.5)});
+    }
+  }
+
+  contact(nx,ny) {
+    const s=this.settings;
+    const point={x:nx*RADIUS,y:ny*RADIUS};
+    if(this.mode!=='strings'&&this.time-this.lastContact<.065) return;
+    this.lastContact=this.time;
+    this.impact={...point,time:this.time};
+    this.hits++;
+    this.bounceColor();
+    if (this.mode==='paint') this.paintStamp(true);
+    this.note();
+    if (this.mode==='paint'||this.mode==='grow'||this.mode==='strings') {
+      const goal=this.mode==='strings'?RADIUS*.30:this.mode==='paint'?RADIUS*(s.autoFit?.975:.8):RADIUS-24;
+      const progress=clamp((this.ball.r-this.initialRadius)/(goal-this.initialRadius),0,1);
+      const reboundSpeed=s.speed*mix(1,1.6,progress);
+      if(Math.hypot(this.ball.vx,this.ball.vy)<reboundSpeed) setSpeed(this.ball,reboundSpeed);
+      if(s.autoFit) {
+        this.radiusGoal=Math.min(goal,this.radiusGoal*s.growth);
+      } else {
+        const progress=ease((this.time-.6)/Math.max(.5,s.duration-2.8));
+        const schedule=17+(goal-17)*progress**(this.mode==='paint'?1.72:2.65);
+        if(this.mode!=='grow'||!s.autoFinale) {
+          this.radiusGoal=Math.min(goal,Math.max(schedule,this.radiusGoal*s.growth));
+        }
+      }
+    }
+    if (this.mode==='strings') {
+      const color=s.colorMode==='bounce'?this.ballColor:this.colorAt();
+      this.strings.push({...point,color});
+    }
+    if (this.mode==='speed') {
+      const current=Math.hypot(this.ball.vx,this.ball.vy),limit=s.speed*s.cap;
+      const gain=s.speedGain??(s.autoFit?1.12:Math.max(1.035,s.cap**(1.50*RADIUS/(s.speed*Math.max(.5,s.duration-2.4)))));
+      const next=current*gain;
+      const reachesLimit=next>=limit*.999;
+      setSpeed(this.ball,reachesLimit?limit:next);
+      if(reachesLimit) this.finish();
+    }
+    rotate(this.ball,(this.random()-.5)*(this.mode==='paint'?.59:.105));
+  }
+
+  paintStamp(force=false) {
+    const b=this.ball,last=this.lastStamp;
+    const spacing=clamp(b.r*.105,2.8,24);
+    if (!force&&last&&Math.hypot(b.x-last.x,b.y-last.y)<spacing&&Math.abs(b.r-last.r)<spacing*.4) return;
+    const steps=last?Math.max(1,Math.ceil(Math.hypot(b.x-last.x,b.y-last.y)/spacing)):1;
+    for(let i=1;i<=steps;i++) {
+      const f=i/steps;
+      this.ink.push({x:last?mix(last.x,b.x,f):b.x,y:last?mix(last.y,b.y,f):b.y,
+        r:last?mix(last.r,b.r,f):b.r,tint:last?mix(last.tint,this.colorAt(),f):this.colorAt()});
+    }
+    for(let i=this.ink.length-steps;i<this.ink.length;i++) {
+      const d=this.ink[i];
+      this.coverage.mark(d.x,d.y,paintRadius(d.r,this.settings));
+    }
+    this.lastStamp={x:b.x,y:b.y,r:b.r,tint:this.colorAt()};
+  }
+
+  runRings() {
+    const {settings:s,ball:b,ring:wave}=this;
+    const spacing=ringSpacing(s.rings);
+    const pace=spacing/RING_DISPLAY_SPACING;
+    const opening=Math.min(.44,s.duration*.07);
+    const section=Math.floor(wave.count/s.batch);
+    const sections=Math.ceil(s.rings/s.batch);
+    const due=sections===1&&s.autoFinale?this.ringDeadline:
+      mix(opening,this.ringDeadline,section/Math.max(1,sections-1));
+    const radius=ringRadius(wave.count,spacing);
+    const crossing=this.time-wave.last<=.06;
+    const changedSection=wave.count>0&&wave.count%s.batch===0;
+    if(wave.count<s.rings&&(!crossing||!changedSection)) {
+      const impact=wallIntersection(b,radius);
+      const heading=Math.atan2(b.y+b.vy*impact,b.x+b.vx*impact);
+      const onFirstFlight=sections>1&&section===0&&wave.ricochets===0;
+      const ready=onFirstFlight||crossing||
+        (s.autoFit?wave.ricochets>=(wave.count===0?2:1):this.time+Math.min(.5,impact)>=due);
+      const arc=ringArc(wave,s,wave.count);
+      const aim=heading-(arc.angle-wave.gap)+(ready?0:arc.half+.5);
+      const delta=angleDelta(wave.gap,aim);
+      const limit=(ready?8.2:1.1)*STEP;
+      wave.gap+=clamp(delta,-limit,limit);
+    }
+    let remaining=STEP;
+    while(remaining>1e-8&&wave.count<s.rings) {
+      const radius=ringRadius(wave.count,spacing);
+      const front=radius-b.r*pace;
+      let distance=Math.hypot(b.x,b.y);
+      const radialMotion=b.x*b.vx+b.y*b.vy;
+      if(distance>=front&&radialMotion<0) {
+        // A grazing pass can turn outward within the step while still inside the gap.
+        const turn=Math.min(remaining,-radialMotion/(b.vx*b.vx+b.vy*b.vy));
+        b.x+=b.vx*turn;b.y+=b.vy*turn;
+        remaining-=turn;
+        if(remaining<=1e-8) break;
+        distance=Math.hypot(b.x,b.y);
+      }
+      const impact=distance>=front?0:wallIntersection(b,front);
+      if(impact>remaining) break;
+      b.x+=b.vx*impact;b.y+=b.vy*impact;
+      remaining-=impact;
+      const heading=Math.atan2(b.y,b.x);
+      const arc=ringArc(wave,s,wave.count);
+      const clearance=arc.half-Math.asin(b.r/RING_BASE_RADIUS);
+      const crossing=wallIntersection(b,radius);
+      const exit=Math.atan2(b.y+b.vy*crossing,b.x+b.vx*crossing);
+      if(Math.abs(angleDelta(arc.angle,heading))>=clearance||
+          Math.abs(angleDelta(arc.angle,exit))>=arc.half) {
+        const nx=Math.cos(heading),ny=Math.sin(heading);
+        if(distance>front) {
+          b.x=front*nx;b.y=front*ny;
+        }
+        reflect(b,nx,ny);
+        this.hits++;
+        this.bounceColor();
+        this.note();
+        wave.ricochets++;
+        wave.rebound={x:b.x,y:b.y,angle:heading,time:this.time};
+        break;
+      }
+      const crossingTime=crossing/pace;
+      const flight=Math.min(remaining,crossingTime);
+      b.x+=b.vx*flight*pace;b.y+=b.vy*flight*pace;
+      remaining-=flight;
+      if(crossingTime>flight) break;
+      wave.count++;
+      wave.last=this.time;
+      wave.ricochets=0;
+      const final=wave.count===s.rings;
+      if(final||this.time-(wave.passes.at(-1)?.time??-1)>.085) {
+        const pass={angle:exit,radius,time:this.time};
+        wave.passes.push(pass);
+        if(wave.passes.length>5) wave.passes.shift();
+        if(final) wave.exit={...pass,gap:arc.angle,half:arc.half};
+      }
+      if(final||wave.count%s.batch===0) {
+        this.hits++;
+        this.bounceColor();
+        this.note();
+      }
+    }
+    b.x+=b.vx*remaining;b.y+=b.vy*remaining;
+    const focus=ringRadius(Math.min(wave.count,s.rings-1),spacing);
+    wave.camera=mix(wave.camera,focus,1-Math.exp(-STEP*12));
+    if(wave.count===s.rings&&Math.hypot(b.x,b.y)>focus+115) this.finish();
+  }
+
+  step() {
+    this.time+=STEP;
+    this.previous.x=this.ball.x;
+    this.previous.y=this.ball.y;
+    this.previous.r=this.ball.r;
+    if(this.finishedAt===null) {
+      if(supportsGravity(this.mode)&&this.mode!=='spring') applyGravity(this.ball,this.settings);
+      if(this.motion) this.motion.step(this);
+      else if(ringMode(this.mode)) this.runRings();
+      else {
+        const b=this.ball;
+        const s=this.settings;
+        const finale=finaleTime(s.duration);
+        if(s.autoFinale&&!s.autoFit&&this.mode==='grow') {
+          const progress=clamp(this.time/finale,0,1);
+          const curve=mix(2.4,1.3,clamp((s.growth-1.04)/.28,0,1));
+          this.radiusGoal=17+(RADIUS-24-17)*progress**curve;
+        }
+        b.r+=Math.min(this.radiusGoal-b.r,Math.max(14,(this.radiusGoal-b.r)*3.1)*STEP,156*STEP);
+        advanceDisk(b,STEP,RADIUS,(nx,ny)=>this.contact(nx,ny));
+        if(this.mode==='paint') {
+          this.paintStamp();
+          if(!s.autoFit) this.coverage.mark(0,0,paintSettle(this.time,s.duration)*RADIUS);
+          if(this.coverage.covered===this.coverage.total) this.finish();
+        }
+        if(this.mode==='grow'&&(s.autoFinale&&!s.autoFit?this.time>=finale:b.r>=RADIUS-24-.05)) {
+          b.r=RADIUS-24;
+          this.finish();
+        }
+        if(this.mode==='strings'&&s.autoFit&&b.r>=RADIUS*.30-.05) this.finish();
+      }
+    }
+    let remainingDust=0;
+    for(const p of this.dust) {
+      p.x+=p.vx*STEP; p.y+=p.vy*STEP; p.life-=STEP;
+      if(p.life>0) this.dust[remainingDust++]=p;
+    }
+    this.dust.length=remainingDust;
+    if(this.settings.trail&&supportsTrail(this.mode)&&this.finishedAt===null&&this.trail.length<40&&
+        (!this.trail.length||this.time-this.trail.at(-1).time>=1/120)) {
+      this.trail.push({x:this.ball.x,y:this.ball.y,r:this.ball.r,tint:this.colorAt(),time:this.time});
+    }
+    while(this.trail.length&&this.time-this.trail[0].time>.24) this.trail.shift();
+  }
+
+  advance(time) {
+    while(this.time+STEP<=time+1e-8) this.step();
+    return clamp((time-this.time)/STEP,0,1);
+  }
+}
+
+function paintSettle(time,duration) {
+  const reveal=Math.min(1.7,duration*.38);
+  return ease((time-(duration-.65-reveal))/reveal);
+}
+
+class PaintCoverage {
+  constructor() {
+    this.rows=new Uint32Array(128);
+    this.edges=Array.from({length:64},(_,i)=>Math.sqrt(RADIUS*RADIUS-((i-31.5)*RADIUS/32)**2));
+    this.total=0;
+    this.covered=0;
+    this.mark(0,0,RADIUS);
+    this.total=this.covered;
+    this.covered=0;
+    this.rows.fill(0);
+  }
+
+  forEachUncovered(visit) {
+    const step=RADIUS/32;
+    for(let row=0;row<64;row++) for(let col=0;col<64;col++) {
+      const x=(col-31.5)*step,y=(row-31.5)*step;
+      if(Math.abs(x)<this.edges[row]&&!(this.rows[row*2+(col>>5)]&(1<<(col%32)))) visit(x,y);
+    }
+  }
+
+  mark(x,y,r) {
+    if(r<=0||(this.total&&this.covered>=this.total)) return;
+    const step=RADIUS/32;
+    const minY=Math.max(0,Math.ceil((y-r)/step+31.5)),maxY=Math.min(63,Math.floor((y+r)/step+31.5));
+    for(let row=minY;row<=maxY;row++) {
+      const py=(row-31.5)*step;
+      const span=Math.sqrt(Math.max(0,r*r-(py-y)**2)),edge=this.edges[row];
+      const from=Math.max(0,Math.floor(Math.max(x-span,-edge)/step+31.5)+1);
+      const to=Math.min(63,Math.ceil(Math.min(x+span,edge)/step+31.5)-1);
+      for(let block=0;block<2;block++) {
+        const start=Math.max(0,from-block*32),end=Math.min(31,to-block*32);
+        if(start>end) continue;
+        const mask=(0xffffffff<<start)&(0xffffffff>>>(31-end));
+        const index=row*2+block,unseen=mask&~this.rows[index];
+        this.rows[index]|=mask;
+        this.covered+=countBits(unseen);
+      }
+    }
+  }
+}
+
+function countBits(bits) {
+  bits-=(bits>>>1)&0x55555555;
+  bits=(bits&0x33333333)+((bits>>>2)&0x33333333);
+  return Math.imul((bits+(bits>>>4))&0x0f0f0f0f,0x01010101)>>>24;
+}
+
+function planRingEscape(settings, target) {
+  const sceneSettings={...settings,escapePhases:[]};
+  if(target!=null) {
+    // Choose the starting angle by rehearsing the actual bounces against each ring.
+    // A candidate angle must first open at the chosen collision, not at an earlier one.
+    const phases=Array.from({length:72},(_,i)=>i*TAU/72);
+    for(let index=0;index<settings.escapeRings;index++) {
+      const desired=mix(target/settings.escapeRings,target,index/(settings.escapeRings-1));
+      const trial=new Scene(sceneSettings);
+      const trap=trial.motion;
+      const gapOpen=trap.gapOpen.bind(trap);
+      const available=new Set(phases);
+      let closest=Infinity,chosen;
+      trap.gapOpen=(ring,heading,ballRadius)=>{
+        if(trap.passed!==index) return gapOpen(ring,heading,ballRadius);
+        const clearance=trap.width*.5-Math.asin(ballRadius/ring.radius);
+        for(const phase of available) {
+          if(Math.abs(angleDelta(ring.angle+phase,heading))>=clearance) continue;
+          available.delete(phase);
+          const error=Math.abs(trial.time-desired);
+          if(error<closest) {closest=error;chosen=phase;}
+        }
+        return false;
+      };
+      while(available.size&&trial.time<settings.duration&&trial.time<=desired+closest) trial.step();
+      if(chosen==null) break;
+      sceneSettings.escapePhases.push(chosen);
+    }
+  }
+  const trial=new Scene(sceneSettings);
+  trial.advance(settings.duration);
+  return {sceneSettings,finish:trial.finishedAt,escaped:trial.motion.passed};
+}
+
+function planScene(settings) {
+  if(settings.autoFit) return planAutoScene(settings);
+  const sceneSettings={...settings,colors:[...settings.colors]};
+  if(!hasFinale(settings.mode)) return {sceneSettings};
+  if(settings.mode==='escape') {
+    if(!settings.autoFinale) return planRingEscape(sceneSettings);
+    const target=settings.duration-1.42;
+    const scheduled=planRingEscape(sceneSettings,target);
+    if(scheduled.finish!==null) return scheduled;
+    const earlier=planRingEscape(sceneSettings,target*.72);
+    return earlier.finish!==null||earlier.escaped>scheduled.escaped?earlier:scheduled;
+  }
+  if(settings.mode==='speed'&&settings.autoFinale) return planSpeedRamp(sceneSettings);
+  if(!ringMode(settings.mode)) {
+    const trial=new Scene(sceneSettings);
+    trial.advance(settings.duration);
+    return {sceneSettings,finish:trial.finishedAt};
+  }
+  const {rings,duration}=settings;
+  const limit=Math.min(400,rings);
+  sceneSettings.batch=Math.min(settings.batch,limit);
+  // Try the same collision simulation that will render the video.
+  sceneSettings.ringDeadline=duration-Math.max(1.75,300/settings.speed);
+  let trial;
+  for(let attempt=0;attempt<5;attempt++) {
+    trial=new Scene(sceneSettings);
+    trial.advance(duration);
+    if(!settings.autoFinale||trial.finishedAt!==null) break;
+    if(trial.ring.count===rings&&attempt===0) {
+      sceneSettings.ringDeadline-=.85;
+    } else if(sceneSettings.batch<limit) {
+      sceneSettings.batch=Math.min(limit,Math.ceil(sceneSettings.batch*Math.max(1.3,rings/Math.max(1,trial.ring.count)*1.12)));
+    } else if(attempt<4) {
+      sceneSettings.ringDeadline=Math.max(duration*.66,sceneSettings.ringDeadline-.8);
+    } else break;
+  }
+  return {sceneSettings,finish:trial.finishedAt,opened:trial.ring.count};
+}
+
+function planSpeedRamp(settings) {
+  const desired=finaleTime(settings.duration);
+  let low=1,high=settings.cap,best;
+  for(let attempt=0;attempt<14;attempt++) {
+    const speedGain=mix(low,high,.5);
+    const sceneSettings={...settings,speedGain};
+    const trial=new Scene(sceneSettings);
+    trial.advance(settings.duration);
+    const finish=trial.finishedAt;
+    if(finish!==null&&(!best||Math.abs(finish-desired)<Math.abs(best.finish-desired))) {
+      best={sceneSettings,finish};
+    }
+    if(finish===null||finish>desired) low=speedGain;
+    else high=speedGain;
+  }
+  return best??{sceneSettings:settings,finish:null};
+}
+
+const AUTO_FIELDS={
+  ring:['speed','batch'],escape:['speed'],spring:['speed'],grow:['speed','growth'],
+  speed:['speed','cap'],paint:['speed','growth'],strings:['speed','growth'],
+  wall:['speed','wallGrowth'],mosaic:['speed'],orbit:['speed'],
+};
+
+function autoTrials(settings) {
+  const {mode,duration}=settings;
+  const trial={...settings,speed:460};
+  switch(mode) {
+    case 'escape':
+      return [460,650,850].map(speed=>({...trial,speed}));
+    case 'spring': {
+      const base=springLaunchAngle(settings.seed);
+      const nearby=Array.from({length:28},(_,index)=>
+        base+Math.ceil((index+1)/2)*.048*(index%2===0?1:-1));
+      return [{...trial,speed:720},...nearby
+        .filter(angle=>angle>.64&&angle<2.1)
+        .map(springAngle=>({...trial,speed:720,springAngle}))];
+    }
+    case 'ring': {
+      const passes=clamp(Math.round(duration/2.5),4,30);
+      return [...new Set([passes,Math.max(2,Math.round(passes*.6)),1]
+        .map(count=>Math.ceil(settings.rings/count)))].map(batch=>({...trial,batch}));
+    }
+    case 'wall': {
+      const growth=clamp(Math.round((.8*Math.sqrt(39/duration))/.05)*.05,.5,1.35);
+      return [growth,Math.min(1.6,growth+.25),1.6]
+        .map(wallGrowth=>({...trial,speed:700,wallGrowth}));
+    }
+    case 'grow':
+    case 'paint':
+      return [1.26,1.32].map(growth=>({...trial,growth}));
+    case 'strings':
+      return [{...trial,growth:1.24}];
+    case 'speed':
+      return [{...trial,cap:2.55}];
+    default:
+      return [trial];
+  }
+}
+
+function planAutoScene(settings) {
+  const {duration}=settings;
+  const target=duration-clamp(duration*.026,settings.mode==='mosaic'?.85:.38,1.15);
+  let best;
+  // Replay the predicted trajectory at a constant calibrated speed. Every
+  // collision and its animation retain their order at any export frame rate.
+  for(const candidate of autoTrials(settings)) {
+    const limit=settings.mode==='ring'?210:settings.mode==='wall'?120:
+      settings.mode==='mosaic'||settings.mode==='spring'?180:Math.min(100,Math.max(28,target*2.35));
+    const simulation=settings.mode==='escape'
+      ? planRingEscape({...candidate,duration:limit},target-1)
+      : simulateAutoCandidate(candidate,limit);
+    if(simulation.finish===null) continue;
+    const pace=simulation.finish/target;
+    const speed=candidate.speed*pace;
+    const result={...simulation,sceneSettings:{...simulation.sceneSettings,duration,speed,simulationSpeed:candidate.speed},
+      pace,finish:target};
+    if(speed>=95&&speed<=980) return result;
+    if(!best||Math.abs(Math.log(speed/450))<Math.abs(Math.log(best.sceneSettings.speed/450))) best=result;
+  }
+  return best??{sceneSettings:settings,finish:null};
+}
+
+function simulateAutoCandidate(settings,limit) {
+  const trial=new Scene(settings);
+  while(trial.finishedAt===null&&trial.time<limit) trial.step();
+  return {sceneSettings:settings,finish:trial.finishedAt,opened:trial.ring.count,escaped:trial.motion?.passed};
+}
+
+function hexagon(ctx,x,y,r) {
+  for(let side=0;side<6;side++) {
+    const angle=Math.PI*(side/3+1/6);
+    const px=x+r*Math.cos(angle),py=y+r*Math.sin(angle);
+    if(side===0) ctx.moveTo(px,py);
+    else ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+}
+
+function drawMosaic(renderer,scene,time,x,y,r,tint) {
+  const {ctx}=renderer,{motion:m}=scene;
+  const radius=m.cell*.51;
+  if(!renderer.motionLayer) {
+    renderer.motionLayer=layerCanvas(renderer.scale);
+    const layer=renderer.motionLayer.getContext('2d');
+    layer.setTransform(renderer.scale,0,0,renderer.scale,480*renderer.scale,480*renderer.scale);
+    layer.beginPath();
+    for(const tile of m.tiles) hexagon(layer,tile.x,tile.y,radius);
+    layer.fillStyle=renderer.color(tint,.07);layer.fill();
+    layer.strokeStyle=renderer.color(tint,.3);layer.lineWidth=1.6;layer.stroke();
+    renderer.motionCount=0;
+  }
+  const layer=renderer.motionLayer.getContext('2d');
+  while(renderer.motionCount<m.lit.length) {
+    const tile=m.lit[renderer.motionCount++];
+    layer.beginPath();hexagon(layer,tile.x,tile.y,radius);
+    layer.fillStyle=renderer.color(tile.tint,.88);layer.fill();
+    layer.strokeStyle=renderer.color(tile.tint+.13,.9);layer.lineWidth=1.7;layer.stroke();
+    layer.beginPath();hexagon(layer,tile.x,tile.y,radius*.74);
+    layer.strokeStyle=renderer.color(tile.tint+.35,.62);layer.lineWidth=1.15;layer.stroke();
+  }
+  const reveal=(time-(scene.finishedAt??Infinity))*scene.settings.speed/renderer.settings.speed/.8;
+  if(reveal>=0&&reveal<1) {
+    const front=mix(-500,500,reveal);
+    for(const tile of m.lit) {
+      const shine=1-Math.abs(tile.x+.25*tile.y-front)/75;
+      if(shine<=0) continue;
+      ctx.beginPath();hexagon(ctx,tile.x,tile.y,radius*.76);
+      ctx.fillStyle=renderer.color(tile.tint+.42,shine*.77);ctx.fill();
+    }
+  }
+  ctx.drawImage(renderer.motionLayer,-480,-480,960,960);
+  for(let i=m.lit.length-1;i>=0;i--) {
+    const tile=m.lit[i],fade=1-ease((time-tile.time)/.75);
+    if(fade<=0) break;
+    ctx.beginPath();hexagon(ctx,tile.x,tile.y,radius*fade);
+    ctx.fillStyle=renderer.color(tile.tint,fade*.9);ctx.fill();
+    ctx.strokeStyle=renderer.color(tile.tint+.35,fade);ctx.lineWidth=3.5;ctx.stroke();
+  }
+  renderer.ball(x,y,r,tint);
+  return Math.round(100*m.lit.length/m.tiles.length)+'%';
+}
+
+function drawOrbit(renderer,scene,time,x,y,r,tint) {
+  const {ctx}=renderer,{motion:m}=scene;
+  const length=scene.settings.ribbon;
+  const reveal=ease((time-m.revealStart)/.8);
+  for(let i=m.traces.length-1;i>0;i--) {
+    const a=m.traces[i-1],b=m.traces[i],fade=(1-ease((time-b.time)/length))*(1-reveal);
+    if(fade<=0) break;
+    line(ctx,a.x,a.y,b.x,b.y,renderer.color(b.tint,fade*.56),1.2+fade*5);
+  }
+  if(m.progress>0) {
+    const limit=Math.floor((m.path.length-1)*m.progress);
+    const end=scene.finishedAt===null?0:ease((time-scene.finishedAt)/.68);
+    ctx.save();
+    ctx.shadowBlur=14+end*22;
+    ctx.shadowColor=renderer.color(tint,.48);
+    ctx.beginPath();
+    ctx.moveTo(m.path[0].x,m.path[0].y);
+    for(let i=1;i<=limit;i++) {
+      ctx.lineTo(m.path[i].x,m.path[i].y);
+    }
+    const colorSpan=scene.settings.colorMode==='still'?0:2.5;
+    const gradient=ctx.createLinearGradient(-340,-285,340,285);
+    gradient.addColorStop(0,renderer.color(tint,.88));
+    gradient.addColorStop(.52,renderer.color(tint+colorSpan*.52,.96));
+    gradient.addColorStop(1,renderer.color(tint+colorSpan,1));
+    ctx.strokeStyle=gradient;
+    ctx.lineWidth=10+end*11;
+    ctx.globalAlpha=.30;
+    ctx.stroke();
+    ctx.globalAlpha=1;
+    ctx.lineWidth=3.8+3*end;
+    ctx.stroke();
+    ctx.restore();
+    if(end>0&&end<1) {
+      circle(ctx,0,0,95+end*315,null,renderer.color(tint,(1-end)*.35),2.2);
+      const highlight=Math.floor(end*(m.path.length-1));
+      const point=m.path[highlight];
+      circle(ctx,point.x,point.y,3+6*(1-end),renderer.color(tint+.5,1-end*.8));
+    }
+  }
+  if(scene.finishedAt===null) renderer.ball(x,y,r,tint);
+  return scene.finishedAt===null?'':ORBIT_SHAPES.find(([id])=>id===m.shape)[1];
+}
+
+function drawBrickTrap(renderer,scene,time,x,y,r,tint) {
+  const {ctx}=renderer,{motion:m}=scene;
+  ctx.save();
+  ctx.beginPath();ctx.arc(0,0,RADIUS,0,TAU);ctx.clip();
+  if(m.coverage>0) {
+    const wallTint=scene.settings.colorMode==='still'?0:tint+.18;
+    ctx.beginPath();
+    ctx.arc(0,0,RADIUS,0,TAU);
+    ctx.moveTo(m.wall[0].x,m.wall[0].y);
+    for(const slice of m.wall) ctx.lineTo(slice.x,slice.y);
+    ctx.closePath();
+    ctx.fillStyle=renderer.color(wallTint,.24);
+    ctx.fill('evenodd');
+
+    ctx.beginPath();
+    for(let i=0;i<BRICK_SLICES;i++) {
+      const slice=m.wall[i],ray=BRICK_RAYS[i];
+      if(slice.depth<1) continue;
+      ctx.moveTo(ray.x*RADIUS,ray.y*RADIUS);
+      ctx.lineTo(slice.x,slice.y);
+    }
+    ctx.strokeStyle=renderer.color(wallTint,.88);
+    ctx.lineWidth=1.65;
+    ctx.stroke();
+  }
+  if(m.hit) {
+    const hit=m.hit,age=Math.max(0,time-hit.time),flash=1-ease(age/.25);
+    if(flash>0) {
+      const direction=Math.atan2(-hit.ny,-hit.nx);
+      arc(ctx,9+age*102,direction-1.05,direction+1.05,renderer.color(hit.tint+.25,flash*.9),
+        1.5+3*flash,hit.x,hit.y);
+      circle(ctx,hit.x,hit.y,3.8*flash,'#ffeeda');
+    }
+  }
+  if(m.sealedAt===undefined||time<m.sealedAt+.19) {
+    const squash=m.sealedAt===undefined?1:1-ease((time-m.sealedAt)/.19);
+    ctx.globalAlpha=squash;
+    circle(ctx,x,y,r*squash+2,null,'#14202a',3.2);
+    renderer.ball(x,y,Math.max(.1,r*squash),tint);
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
+  const seal=scene.finishedAt===null?0:1-ease((time-scene.finishedAt)/.48);
+  circle(ctx,0,0,RADIUS,null,renderer.color(tint,.86+.13*seal),3.4+3.6*seal);
+  return Math.floor(100*m.coverage+1e-8)+'%';
+}
+
+function drawRingEscape(renderer,scene,time,x,y,r,tint) {
+  const {ctx}=renderer,{motion:m}=scene;
+  const rings=m.rings;
+  for(let i=m.passed;i<rings.length;i++) {
+    const {radius,angle}=rings[i],ahead=i-m.passed;
+    const hue=scene.settings.colorMode==='still'?0:tint+i*.38;
+    arc(ctx,radius,angle+m.width*.5,angle+TAU-m.width*.5,
+      renderer.color(hue,ahead===0?1:Math.max(.48,.86-ahead*.055)),ahead===0?6.7:4);
+    for(const boundary of [-1,1]) {
+      const end=angle+boundary*m.width*.5;
+      circle(ctx,radius*Math.cos(end),radius*Math.sin(end),ahead===0?5.1:2.7,renderer.color(hue,.92));
+      if(ahead===0) {
+        const from=end+boundary*.16,to=end+boundary*.025;
+        arc(ctx,radius,Math.min(from,to),Math.max(from,to),renderer.color(hue,.48),9);
+      }
+    }
+  }
+  for(let i=m.breaks.length-1;i>=0;i--) {
+    const piece=m.breaks[i],age=(time-piece.time)*scene.settings.speed/renderer.settings.speed;
+    if(age>=1.15) break;
+    drawFallingRing(renderer,piece,m.width,age);
+  }
+  renderer.drawTrail(scene,time,r);
+  renderer.ball(x,y,r,tint);
+  if(scene.finishedAt!==null) return 'Свободен';
+  const remaining=rings.length-m.passed;
+  return remaining===0?'Выход':remaining+' / '+rings.length;
+}
+
+function drawFallingRing(renderer,piece,gap,age) {
+  const {ctx}=renderer,{radius,angle,direction,tint}=piece;
+  const start=angle+gap*.5,end=angle+TAU-gap*.5;
+  const count=Math.ceil(radius*(end-start)/12);
+  const fade=1-ease((age-.28)/.84);
+  const phase=renderer.settings.colorMode==='still'?0:tint;
+  const flash=1-ease(age/.16);
+  if(flash>0) {
+    arc(ctx,radius+age*95,start,end,renderer.color(phase+.24,flash*.72),1.7+flash*6);
+    circle(ctx,radius*Math.cos(piece.heading),radius*Math.sin(piece.heading),12+age*120,
+      null,renderer.color(phase+.37,flash*.86),1.8);
+  }
+  ctx.beginPath();
+  for(let i=0;i<count;i++) {
+    const f=i/Math.max(1,count-1);
+    const lag=.13*(direction>0?f:1-f);
+    const t=Math.max(0,age-lag);
+    const a=mix(start,end,f)+direction*t*.56;
+    const spread=radius+t*(32+9*Math.sin(i*1.7));
+    const x=Math.cos(a)*spread+t*14*Math.sin(i*.68);
+    const y=Math.sin(a)*spread+410*t*t;
+    const dot=(3.6+radius*.004)*(1-.32*ease(t));
+    ctx.moveTo(x+dot,y);
+    ctx.arc(x,y,dot,0,TAU);
+  }
+  ctx.shadowColor=renderer.color(phase+.25,fade);
+  ctx.shadowBlur=9*fade;
+  ctx.fillStyle=renderer.color(phase+.18,fade);
+  ctx.fill();
+  ctx.shadowBlur=0;
+}
+
+function springPath(ctx,radius,start,end,time,hit) {
+  ctx.beginPath();
+  for(let i=0;i<=720;i++) {
+    const angle=mix(start,end,i/720);
+    const pulse=hit ? (1-ease((time-hit.time)/.52))*Math.exp(-5*Math.abs(angleDelta(angle,hit.heading))) : 0;
+    const depth=radius+(12+15*pulse)*Math.sin(angle*116+pulse*5);
+    const x=Math.cos(angle)*depth,y=Math.sin(angle)*depth;
+    if(i===0) ctx.moveTo(x,y);
+    else ctx.lineTo(x,y);
+  }
+}
+
+function drawSpring(renderer,scene,time,x,y,r,tint) {
+  const {ctx}=renderer,{motion:m}=scene;
+  const start=SPRING_GATE+m.gap/2,end=SPRING_GATE+TAU-m.gap/2;
+  const newest=m.contacts.at(-1);
+  arc(ctx,SPRING_RADIUS,start,end,'#486ca0',3.3);
+  ctx.shadowColor='#2f5196';ctx.shadowBlur=11;
+  springPath(ctx,SPRING_RADIUS-8,start,end,time,newest);
+  ctx.strokeStyle='#6c90ca';ctx.lineWidth=2.6;ctx.stroke();
+  ctx.shadowBlur=0;
+  for(const stamp of m.contacts) {
+    const pulse=1-ease((time-stamp.time)/.51);
+    circle(ctx,stamp.x,stamp.y,SHARD_RADIUS,null,renderer.color(stamp.tint,.5+pulse*.4),2);
+    for(let i=0;i<7;i++) {
+      const direction=stamp.heading+i*2.39996;
+      const radius=SHARD_RADIUS*(.3+(i%3)*.25);
+      circle(ctx,stamp.x+radius*Math.cos(direction),stamp.y+radius*Math.sin(direction),
+        1.8+i%3,renderer.color(stamp.tint,.8));
+      if(pulse>0) {
+        const distance=19+35*(1-pulse);
+        circle(ctx,stamp.x+distance*Math.cos(direction),stamp.y+distance*Math.sin(direction),
+          2.4,renderer.color(stamp.tint,pulse*.8));
+      }
+    }
+  }
+  if(m.lastDeflection) {
+    const hit=m.lastDeflection,pulse=1-ease((time-hit.time)/.3);
+    if(pulse>0) circle(ctx,hit.x,hit.y,12+29*(1-pulse),null,renderer.color(hit.tint,pulse),2.7);
+  }
+  circle(ctx,m.launch.x,m.launch.y,5,null,'#98afcc70',1.3);
+  if(m.respawnAt===null) renderer.ball(x,y,r,tint);
+  return String(scene.hits);
+}
+
+const MOTION_DRAW={mosaic:drawMosaic,orbit:drawOrbit,wall:drawBrickTrap,escape:drawRingEscape,spring:drawSpring};
+
+const PALETTES=[
+  ['jade','Нефрит','#7fbdaa','#afd2a4','#d2c890','#8eb7cc','#9a9fc5'],
+  ['opal','Опал','#8cc8bb','#8baae8','#bc96cf','#e09f99','#e3c190'],
+  ['tide','Прилив','#68b9cb','#9badde','#cba4d4','#dfb5aa','#e0ca9e'],
+  ['ion','Ион','#72bacd','#9d8bd8','#d391b9','#dbae7e','#a6c494'],
+  ['desert','Медные дюны','#df9c78','#e6bb8d','#bb8988','#a88fa9','#82abaf'],
+  ['ember','Янтарь','#e0ad6b','#d68c72','#c88590','#a4a4b9','#d6c392'],
+  ['limestone','Известняк','#ccd2d0','#9cb0ae','#b9ac9f','#e3baa4','#c8847c'],
+  ['orchard','Фруктовый сад','#94bb82','#d9bb78','#d39490','#a4abd8','#74b3ad'],
+  ['northern','Северное сияние','#70b8b2','#8ac4ae','#86a7d8','#a998d5','#d6aacb'],
+  ['glass','Морское стекло','#81c9bf','#99cbdc','#aac0de','#d4c0db','#dfbeaa'],
+  ['dusk','Сумерки','#8e9de1','#ab92c9','#db9cae','#dcad8f','#98abc0'],
+  ['reef','Риф','#83b4c6','#84bcaa','#cdd091','#debc8b','#d38f95'],
+  ['ceramic','Керамика','#adc0d6','#d1d6dc','#c7b5cf','#e2afa8','#b9c9b4'],
+  ['violet','Дикая сирень','#b4a0d4','#d5a5c5','#e6b79c','#b2badc','#93b8b9'],
+  ['citrus','Цитрус','#d7c475','#c0cc92','#a0ccb0','#82b7bf','#e3ab91'],
+  ['marble','Мрамор','#a9b5c5','#c6c7d7','#ded6cf','#caafa6','#b9bb9e'],
+  ['denim','Выцветший деним','#749fca','#9abcd5','#b2c9cb','#a1bba8','#b4acd2'],
+  ['acacia','Акация','#b9bc82','#d4c484','#e1b095','#bf9fb6','#98b4be'],
+  ['rose','Роза и дым','#cd909f','#e0a6a7','#e2baa4','#bba8ca','#a3acbc'],
+  ['midnight','Лунный свет','#859bbd','#afadc9','#d4b8ce','#b2c7d8','#c5c6e4'],
+  ['sage','Шалфей','#8caa86','#b0c6a4','#c6cdb1','#d1c1a8','#a4bac4'],
+  ['lagoon','Лагуна','#6cacae','#81bacb','#b0bcde','#cab4d3','#aebcb1'],
+  ['prism','Призма','#35e5b3','#38bfff','#b381ff','#ff6f94','#ffb54d','#dce87c'],
+  ['oxide','Медь и кобальт','#7ac9f5','#7f92ff','#b98ae0','#f19b75','#ffd5a0','#89dbca'],
+  ['laser','Лазурь и фуксия','#3decff','#5479ff','#a384ff','#f77acb','#ff9e75','#b4f7bd'],
+  ['glasswork','Цветное стекло','#4af3c2','#45a7ff','#9373f6','#ef7ac7','#ff8357','#ffdb62'],
+  ['eclipse','Затмение','#59efff','#ed77bb','#eea96b','#b86bb8','#fbce8a'],
+  ['frost','Иней','#b2f3ff','#a2d9ff','#a6f1dd','#d0f7a9','#e7e2ff'],
+  ['springfire','Тёплый неон','#ffbe58','#ff8297','#ffdb79','#f99fd9','#ffab79'],
+  ['custom','Своя палитра'],
+];
+const PALETTE_LOOKUP=new Map(PALETTES.map(([id,,...colors])=>[id,colors]));
+const BACKGROUNDS={
+  ink:['#101519','#1b262c'], smoke:['#19181e','#2d2732'], navy:['#101b25','#223240'],
+  paper:['#e8e4d9','#f3eee1'], black:['#090c0e','#13191c'],
+};
+
+function rgb(hex) {
+  return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+}
+
+function circle(ctx,x,y,r,fill,stroke,width=1) {
+  ctx.beginPath();
+  ctx.arc(x,y,Math.max(.001,r),0,TAU);
+  if(fill) {ctx.fillStyle=fill;ctx.fill();}
+  if(stroke) {ctx.lineWidth=width;ctx.strokeStyle=stroke;ctx.stroke();}
+}
+
+function line(ctx,x,y,toX,toY,tint,width) {
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(toX,toY);
+  ctx.strokeStyle=tint;
+  ctx.lineWidth=width;
+  ctx.stroke();
+}
+
+function arc(ctx,r,from,to,tint,width,x=0,y=0) {
+  ctx.beginPath();
+  ctx.arc(x,y,r,from,to);
+  ctx.strokeStyle=tint;
+  ctx.lineWidth=width;
+  ctx.stroke();
+}
+
+function layerCanvas(scale=1) {
+  const surface=document.createElement('canvas');
+  surface.width=surface.height=Math.ceil(960*scale);
+  return surface;
+}
+
+class Renderer {
+  constructor(canvas,settings) {
+    this.canvas=canvas;
+    this.ctx=canvas.getContext('2d',{alpha:false});
+    this.ctx.imageSmoothingQuality='high';
+    this.settings=settings;
+    this.scale=canvas.width/WIDTH;
+    const colors=(settings.palette==='custom'?settings.colors:PALETTE_LOOKUP.get(settings.palette)).map(rgb);
+    const darker=settings.background==='paper'?.80:1;
+    this.palette=Array.from({length:colors.length*64},(_,i)=>{
+      const index=Math.floor(i/64),f=i%64/64;
+      const a=colors[index],b=colors[(index+1)%colors.length];
+      const raw=a.map((value,channel)=>mix(value,b[channel],f));
+      const neutral=raw[0]*.30+raw[1]*.59+raw[2]*.11;
+      return raw.map(value=>Math.round(clamp(mix(neutral,value,settings.saturation)*darker,0,255))).join(',');
+    });
+    this.colors=new Array(this.palette.length*65);
+    if(settings.mode==='paint') {
+      this.ink=layerCanvas(this.scale);
+      this.inkCtx=this.ink.getContext('2d');
+      this.inkCtx.scale(this.scale,this.scale);
+    }
+    this.lastInk=0;
+    const ringDark=settings.background==='black'&&settings.mode==='ring';
+    const [base,center]=ringDark?['#08060d','#110c17']:BACKGROUNDS[settings.background];
+    this.ctx.setTransform(canvas.width/WIDTH,0,0,canvas.height/HEIGHT,0,0);
+    this.background=this.ctx.createRadialGradient(WIDTH/2,HEIGHT*.5,40,WIDTH/2,HEIGHT*.5,850);
+    this.background.addColorStop(0,center);
+    this.background.addColorStop(1,base);
+    this.primary=settings.background==='paper'?'#3f4a51':'#e9e3d6';
+  }
+
+  color(phase,alpha=1) {
+    const n=this.palette.length;
+    const hue=((Math.round(phase*64)%n)+n)%n;
+    const opacity=clamp(Math.round(alpha*64),0,64);
+    const index=hue*65+opacity;
+    return this.colors[index]??(this.colors[index]=`rgba(${this.palette[hue]},${opacity/64})`);
+  }
+
+  paint(scene,time) {
+    const ctx=this.inkCtx;
+    if(this.lastInk<scene.ink.length) {
+      ctx.save();
+      ctx.translate(480,480);
+      ctx.beginPath();ctx.arc(0,0,RADIUS,0,TAU);ctx.clip();
+      while(this.lastInk<scene.ink.length) {
+        const d=scene.ink[this.lastInk++];
+        const radius=paintRadius(d.r,this.settings);
+        const tintSpan=this.settings.colorMode==='still'?0:.6;
+        circle(ctx,d.x,d.y,radius,this.color(d.tint,.985),
+          this.color(d.tint+tintSpan,.75),clamp(radius*.041,1.8,5));
+        if(radius>42) {
+          arc(ctx,radius*.84,-2.62,-.52,this.color(d.tint+tintSpan*.54,.53),2,d.x,d.y);
+        }
+      }
+      ctx.restore();
+    }
+    const settle=this.settings.autoFit?0:paintSettle(time,this.settings.duration);
+    if(settle>0) {
+      const under=this.ctx.createRadialGradient(0,0,0,0,0,RADIUS);
+      const tint=this.settings.colorMode==='still'?0:scene.colorAt(time);
+      under.addColorStop(0,this.color(tint,.96));
+      under.addColorStop(.60,this.color(this.settings.colorMode==='still'?tint:tint+.5,.94));
+      under.addColorStop(1,this.color(tint,.90));
+      circle(this.ctx,0,0,settle*RADIUS,under);
+    }
+    this.ctx.drawImage(this.ink,-480,-480,960,960);
+    return Math.floor(100*scene.coverage.covered/scene.coverage.total);
+  }
+
+  drawThreads(scene,time,x,y) {
+    const {thread,threadWidth}=this.settings;
+    for(const anchor of scene.strings) {
+      line(this.ctx,anchor.x,anchor.y,x,y,this.color(anchor.color,thread),threadWidth);
+    }
+    const newest=scene.strings.at(-1),impact=scene.impact;
+    if(!newest||!impact) return;
+    const fade=1-ease((time-impact.time)/.35);
+    if(fade<=0) return;
+    line(this.ctx,newest.x,newest.y,x,y,this.color(newest.color,fade*thread*.4),threadWidth+4*fade);
+    circle(this.ctx,newest.x,newest.y,3+6*fade,this.color(newest.color,fade*thread));
+  }
+
+  drawTrail(scene,time,r) {
+    if(!this.settings.trail||!supportsTrail(scene.mode)||scene.finishedAt!==null) return;
+    const length=scene.mode==='speed'
+      ? mix(.13,.24,clamp((Math.hypot(scene.ball.vx,scene.ball.vy)/scene.settings.speed-1)/(scene.settings.cap-1),0,1))
+      : .19;
+    for(let i=1;i<scene.trail.length;i++) {
+      const a=scene.trail[i-1],b=scene.trail[i],alpha=clamp(1-(time-b.time)/length,0,1);
+      if(alpha<=0) continue;
+      line(this.ctx,a.x,a.y,b.x,b.y,this.color(b.tint,alpha**2*.68),Math.max(1,r*.84*alpha));
+    }
+  }
+
+  drawImpact(scene,time,tint) {
+    if(!scene.impact) return;
+    const age=time-scene.impact.time;
+    const fade=1-ease(age/.32);
+    if(fade<=0) return;
+    const angle=Math.atan2(scene.impact.y,scene.impact.x),span=.13+age*.95;
+    arc(this.ctx,RADIUS+age*90,angle-span,angle+span,this.color(tint,fade*.9),2.2+fade*3);
+  }
+
+  drawRingPasses(ring,time,radiusAt,shade) {
+    const ctx=this.ctx;
+    for(const pass of ring.passes) {
+      const age=Math.max(0,time-pass.time);
+      if(age>.42) continue;
+      const fade=1-ease(age/.42),radius=radiusAt(pass.radius);
+      for(let i=0;i<7;i++) {
+        const angle=pass.angle+(i-3)*(.028+age*.11);
+        const distance=radius+age*(56+i%3*65);
+        circle(ctx,distance*Math.cos(angle),distance*Math.sin(angle),1.2+fade*(1+i%3*.65),
+          this.color(shade+.1*i,fade*.83));
+      }
+    }
+    if(ring.rebound) {
+      const age=Math.max(0,time-ring.rebound.time);
+      if(age<.25) {
+        const {x,y,angle}=ring.rebound,fade=1-ease(age/.25),radius=radiusAt(Math.hypot(x,y));
+        const width=.05+age*.69;
+        arc(ctx,radius+age*48,angle-width,angle+width,this.color(shade+.37,fade*.76),1+fade*2.7);
+      }
+    }
+    if(ring.exit) {
+      const age=Math.max(0,time-ring.exit.time);
+      if(age>1) return;
+      const fade=1-ease(age),{gap,half}=ring.exit;
+      const span=(TAU-2*half)/12,radius=radiusAt(ring.exit.radius);
+      for(let i=0;i<12;i++) {
+        const drift=((i%3)-1)*age*.19,start=gap+half+i*span+drift;
+        const distance=radius+age*(64+i%4*26);
+        arc(ctx,distance,start,start+span*(.88-age*.39),this.color(shade+i*.085,fade*.87),1.1+fade*2.4);
+      }
+    }
+  }
+
+  renderRings(scene,time,x,y,ballRadius) {
+    const {ctx,settings:s}=this,{ring}=scene;
+    const remaining=s.rings-ring.count;
+    const release=ease((1-remaining/s.rings-.74)/.26);
+    const pulse=1-ease((time-ring.last)/.27);
+    const spacing=ringSpacing(s.rings);
+    const edge=ring.camera-24*spacing/RING_DISPLAY_SPACING;
+    const radiusAt=(world)=>world<edge
+      ? world*(RING_BASE_RADIUS-24)/edge
+      : RING_BASE_RADIUS+(world-ring.camera)*RING_DISPLAY_SPACING/spacing;
+    const project=(x,y)=>{
+      const distance=Math.hypot(x,y);
+      const scale=distance>0?radiusAt(distance)/distance:1;
+      return {x:x*scale,y:y*scale};
+    };
+    const radius=radiusAt(ringRadius(ring.count,spacing));
+    const shade=s.colorMode==='still'?0:mix(1.55+.52*Math.sin(ring.count/s.batch*.44),3.7,release);
+    const zoom=1.86-.12*pulse-.12*release;
+    ctx.save();
+    ctx.scale(zoom,zoom);
+    if(remaining>0) {
+      const field=ctx.createRadialGradient(0,0,radius,0,0,radius+510);
+      field.addColorStop(0,this.color(shade,.87));
+      field.addColorStop(.18,this.color(shade+.28,.5));
+      field.addColorStop(.49,this.color(shade+.48,.24));
+      field.addColorStop(1,this.color(shade+.7,.03));
+      const size=Math.min(222,remaining);
+      const space=RING_DISPLAY_SPACING;
+      const corridor=Array.from({length:size+1},(_,i)=>ringArc(ring,s,ring.count+i));
+      const {angle:heading,half:opening}=corridor[0];
+      // Cut the corridor out of the same annulus that lights the individual rings.
+      ctx.save();
+      const outerRadius=radius+Math.max(3,size*space);
+      ctx.beginPath();
+      ctx.arc(0,0,radius,heading+opening,heading+TAU-opening);
+      for(let i=1;i<=size;i++) {
+        const {angle,half:width}=corridor[i],distance=radius+i*space;
+        ctx.lineTo(distance*Math.cos(angle-width),distance*Math.sin(angle-width));
+      }
+      const {angle:outerAngle,half:outerGap}=corridor[size];
+      ctx.arc(0,0,outerRadius,outerAngle-outerGap,outerAngle+outerGap-TAU,true);
+      for(let i=size-1;i>=0;i--) {
+        const {angle,half:width}=corridor[i],distance=radius+i*space;
+        ctx.lineTo(distance*Math.cos(angle+width),distance*Math.sin(angle+width));
+      }
+      ctx.closePath();
+      ctx.clip();
+      circle(ctx,0,0,outerRadius,field);
+      ctx.restore();
+      ctx.beginPath();
+      for(let i=1;i<size;i++) {
+        const {angle,half:width}=corridor[i],distance=radius+i*space,start=angle+width;
+        ctx.moveTo(distance*Math.cos(start),distance*Math.sin(start));
+        ctx.arc(0,0,distance,start,angle+TAU-width);
+      }
+      ctx.lineWidth=.68;
+      ctx.strokeStyle=this.color(shade+.35,.62);
+      ctx.stroke();
+      ctx.shadowColor=this.color(shade,.95);ctx.shadowBlur=21;
+      arc(ctx,radius,heading+opening,heading+TAU-opening,'#ffefe9',1.9+release*.6);
+      ctx.shadowBlur=0;
+      for(let i=0;i<Math.min(18,size);i+=3) {
+        const {angle,half}=corridor[i],distance=radius+i*space;
+        const fade=1-i/21;
+        for(const tip of [angle-half,angle+half]) {
+          circle(ctx,distance*Math.cos(tip),distance*Math.sin(tip),1+fade*(2+release),
+            this.color(shade+.35,fade*.94));
+        }
+      }
+    }
+    this.drawRingPasses(ring,time,radiusAt,shade);
+    const trail=scene.trail;
+    for(let i=1;i<trail.length;i++) {
+      const a=trail[i-1],b=trail[i],fade=clamp(1-(time-b.time)/.18,0,1);
+      if(fade>0) {
+        const start=project(a.x,a.y),end=project(b.x,b.y);
+        line(ctx,start.x,start.y,end.x,end.y,this.color(0,fade*.33),10*fade+1);
+        line(ctx,start.x,start.y,end.x,end.y,'rgba(151,251,255,'+fade*.76+')',4*fade+1);
+      }
+    }
+    const center=project(x,y);
+    ctx.shadowColor=this.color(0,.95);ctx.shadowBlur=17;
+    circle(ctx,center.x,center.y,ballRadius,'#a2f9ff',this.color(0,.93),1.4);
+    ctx.shadowBlur=0;
+    ctx.restore();
+    return String(remaining);
+  }
+
+  ball(x,y,r,tint,glowing=true) {
+    const ctx=this.ctx,fill=ctx.createRadialGradient(x-.31*r,y-.38*r,0,x,y,1.05*r);
+    fill.addColorStop(0,'#fff1d7');
+    fill.addColorStop(.42,this.color(tint));
+    fill.addColorStop(1,this.color(tint+.27));
+    if(glowing) {
+      ctx.shadowColor=this.color(tint,.45);
+      ctx.shadowBlur=Math.min(12,r*.32);
+    }
+    circle(ctx,x,y,r,fill,this.color(tint+.38,.71),Math.min(3,r*.075));
+    ctx.shadowBlur=0;
+  }
+
+  draw(scene,time,between=0) {
+    const ctx=this.ctx,s=this.settings,ball=scene.ball,previous=scene.previous;
+    const x=mix(previous.x,ball.x,between),y=mix(previous.y,ball.y,between),r=mix(previous.r,ball.r,between);
+    const tint=scene.colorAt(time),age=time-(scene.finishedAt??Infinity);
+    ctx.setTransform(this.canvas.width/WIDTH,0,0,this.canvas.height/HEIGHT,0,0);
+    ctx.fillStyle=this.background;ctx.fillRect(0,0,WIDTH,HEIGHT);
+    const scale=s.compactFootage?.68:.91;
+    ctx.save();ctx.translate(WIDTH/2,HEIGHT/2-(s.compactFootage?22:43));ctx.scale(scale,scale);ctx.lineCap='round';
+    if(scene.motion) {
+      const measure=MOTION_DRAW[s.mode](this,scene,time,x,y,r,tint);
+      for(const p of scene.dust) circle(ctx,p.x,p.y,p.r,this.color(p.tint,clamp(p.life*.6,0,.65)));
+      ctx.restore();
+      this.drawHud(measure,time,scene.motion.escaped);
+      return measure;
+    }
+    if(ringMode(s.mode)) {
+      const measure=this.renderRings(scene,time,ball.x,ball.y,ball.r);
+      ctx.restore();
+      this.drawHud(measure,time,Boolean(scene.ring.exit));
+      return measure;
+    }
+    const last=scene.hits%10,teens=scene.hits%100>=11&&scene.hits%100<=14;
+    let measure=scene.hits+' '+(!teens&&last===1?'удар':!teens&&last>=2&&last<=4?'удара':'ударов');
+    if(s.mode==='paint') {
+      ctx.save();
+      if(age>=0) {
+        ctx.globalAlpha=1-ease(age/.4);
+        const scale=1+ease(age/.4)*.04;
+        ctx.scale(scale,scale);
+      }
+      measure=this.paint(scene,time)+'%';
+      ctx.restore();
+    }
+    if(s.mode==='strings') this.drawThreads(scene,time,x,y);
+    if(age<0||s.mode==='strings') circle(ctx,0,0,RADIUS,null,this.color(s.mode==='strings'?1:tint,.76),3);
+    if(age<0&&s.mode==='grow') {
+      const pressure=clamp((r/RADIUS-.42)/.55,0,1);
+      if(pressure>0) circle(ctx,0,0,RADIUS+6,null,this.color(tint,pressure*.5),2+pressure*5);
+    }
+    if(s.mode==='grow'||s.mode==='paint'||s.mode==='speed') this.drawImpact(scene,time,tint);
+    if(age>=0&&age<1.6&&s.mode!=='strings') {
+      const growth=ease(age/1.6),life=1-growth;
+      for(let fragment=0;fragment<16;fragment++) {
+        const start=fragment*TAU/16+.035*(fragment%3+1)*growth;
+        arc(ctx,RADIUS+age*(15+fragment%3*11),start,start+.32-life*.012,
+          this.color(tint+fragment*.14,life*.73),Math.max(1,4*life));
+      }
+    }
+    if(s.mode==='speed') measure=(Math.hypot(ball.vx,ball.vy)*s.speed/scene.settings.speed).toFixed(0)+' px/s';
+    if(age<0||s.mode==='strings') {
+      this.drawTrail(scene,time,r);
+      this.ball(x,y,r,tint);
+    }
+    for(const p of scene.dust) {
+      const alpha=clamp(p.life*1.35,0,1);
+      if(s.mode==='grow'||s.mode==='paint') {
+        line(ctx,p.x-p.vx*.028,p.y-p.vy*.028,p.x,p.y,this.color(p.tint,alpha*.36),p.r*.7);
+        circle(ctx,p.x,p.y,p.r,this.color(p.tint,alpha),this.color(p.tint+.18,alpha*.82),.9);
+      } else circle(ctx,p.x,p.y,p.r,this.color(p.tint,alpha*.55));
+    }
+    ctx.restore();
+    this.drawHud(measure);
+    return measure;
+  }
+
+  drawHud(measure,time=0,escaped=false) {
+    if(!this.settings.hud||!measure) return;
+    const {ctx}=this;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const rings=ringMode(this.settings.mode),compact=this.settings.compactFootage;
+    const center=rings||this.settings.mode==='spring';
+    const centerY=HEIGHT/2-(compact?22:43);
+    ctx.font=center?(compact?'780 106px Arial':'780 142px Arial'):(compact?'650 38px Arial':'650 42px Arial');
+    ctx.textBaseline=center?'middle':'alphabetic';
+    const y=center?centerY:compact?1288:1395;
+    ctx.fillStyle=this.primary;
+    if(center) {
+      if(this.settings.mode==='spring') ctx.fillStyle=escaped?'#ffcd79':'#d6e0e5a0';
+      if(rings&&escaped) ctx.fillStyle='#ffdf9f';
+      ctx.shadowColor='#080611';
+      ctx.shadowBlur=12;
+    }
+    ctx.fillText(measure,WIDTH/2,y);
+    ctx.shadowBlur=0;
+    if(rings&&!escaped&&time<2.1) {
+      ctx.globalAlpha=1-ease((time-1.45)/.65);
+      ctx.font=compact?'750 39px Arial':'750 50px Arial';
+      ctx.fillStyle=this.primary;
+      ctx.fillText('Выберется ли шар?',WIDTH/2,compact?651:275);
+      ctx.globalAlpha=1;
+    }
+    if(rings&&escaped) {
+      ctx.font=compact?'700 38px Arial':'700 49px Arial';
+      ctx.fillText('Свободен',WIDTH/2,centerY+(compact?92:118));
+    }
+    if(this.settings.mode==='spring'&&!compact) {
+      ctx.font='750 54px Arial';
+      ctx.fillStyle=this.primary;
+      ctx.fillText('Эффект бабочки',WIDTH/2,305);
+    }
+  }
+}
+
+function planReel(primary,following,continueAfterFinale,firstLimit) {
+  const {duration,fps}=primary;
+  const queue=[{settings:primary,limit:firstLimit},...following];
+  const parts=[];
+  let start=0;
+  while(start<duration&&parts.length<40) {
+    const remaining=duration-start;
+    const queued=queue.shift();
+    const previous=parts.at(-1)?.settings;
+    const source=queued?.settings??previous;
+    const reserve=queue.length*3;
+    const defaultLimit=queue.length?Math.max(3,Math.floor(remaining/(queue.length+1))):remaining;
+    const requested=queued?.limit||(queued?defaultLimit:remaining);
+    let budget=Math.min(Math.max(3,requested),remaining-reserve);
+    const canContinue=continueAfterFinale||queue.length>0;
+    if(source.mode==='paint'&&!source.autoFit&&continueAfterFinale&&!queue.length&&remaining>=7) {
+      const natural=clamp(15*(460/source.speed)**.44*(1.13/source.growth)**1.5,6.2,21);
+      budget=Math.min(budget,natural,remaining-3);
+    }
+    const varied=queued?source:{...source,
+      palette:nextScenePalette(source.palette),seed:(source.seed+104728)%9999999+1};
+    const plan=planScene({...varied,fps,duration:Math.min(remaining,Math.max(1,budget))});
+    const pause=source.mode==='grow'?1.1:source.mode==='mosaic'?1:source.mode==='paint'||source.mode==='orbit'?.84:.52;
+    const afterFinale=plan.finish==null?budget:Math.min(budget,plan.finish+pause);
+    const wanted=canContinue?Math.max(2,afterFinale):remaining;
+    let end=Math.min(duration-reserve,Math.ceil((start+wanted)*fps-1e-8)/fps);
+    if(!queue.length&&source.autoFit&&!queued?.limit) end=duration;
+    if(!queue.length&&duration-end<2) end=duration;
+    parts.push({start,end,settings:plan.sceneSettings,pace:plan.pace??1,finish:plan.finish,opened:plan.opened,escaped:plan.escaped});
+    start=end;
+  }
+  if(parts.at(-1).end<duration) parts.at(-1).end=duration;
+  return {parts,duration,fps};
+}
+
+function nextScenePalette(current) {
+  const cycle=['glasswork','reef','violet','tide','oxide','northern','ceramic','prism','laser','lagoon','opal','desert'];
+  return cycle[(cycle.indexOf(current)+1)%cycle.length];
+}
+
+class ReelPlayer {
+  constructor(canvas,plan) {
+    this.canvas=canvas;
+    this.plan=plan;
+    this.resetAt(0);
+  }
+
+  indexAt(time) {
+    const index=this.plan.parts.findIndex(part=>time<part.end-1e-8);
+    return index<0?this.plan.parts.length-1:index;
+  }
+
+  activate(index) {
+    this.index=index;
+    this.part=this.plan.parts[index];
+    const settings=this.part.settings;
+    this.scene=new Scene({...settings,speed:settings.simulationSpeed??settings.speed});
+    this.renderer=new Renderer(this.canvas,this.part.settings);
+    this.noteOffset=0;
+    this.time=this.part.start;
+  }
+
+  resetAt(time) {
+    this.events=[];
+    this.activate(this.indexAt(time));
+  }
+
+  collectNotes() {
+    while(this.noteOffset<this.scene.events.length) {
+      const next=this.scene.events[this.noteOffset++];
+      this.events.push({time:this.part.start+next.time/this.part.pace,pitch:next.pitch});
+    }
+  }
+
+  advance(time) {
+    while(this.index<this.indexAt(time)) {
+      this.scene.advance((this.part.end-this.part.start)*this.part.pace);
+      this.collectNotes();
+      this.activate(this.index+1);
+    }
+    this.time=time;
+    const tween=this.scene.advance((time-this.part.start)*this.part.pace);
+    this.collectNotes();
+    return tween;
+  }
+
+  draw(time) {
+    const tween=this.advance(time);
+    this.renderer.draw(this.scene,(time-this.part.start)*this.part.pace,tween);
+  }
+
+  resize() {
+    this.renderer=new Renderer(this.canvas,this.part.settings);
+  }
+}
+
+const bytes=(...values)=>Uint8Array.of(...values);
+const zeros=count=>new Uint8Array(count);
+const ascii=value=>new TextEncoder().encode(value);
+const u16=value=>bytes(value>>8,value);
+const u32=value=>bytes(value>>>24,value>>>16,value>>>8,value);
+const join=(...arrays)=>{
+  const data=new Uint8Array(arrays.reduce((length,array)=>length+array.length,0));
+  let offset=0;
+  for(const array of arrays){data.set(array,offset);offset+=array.length;}
+  return data;
+};
+const box=(type,...fields)=>join(u32(8+fields.reduce((n,f)=>n+f.length,0)),ascii(type),...fields);
+const fullBox=(type,flags,...fields)=>box(type,u32(flags),...fields);
+const matrix=join(u32(0x00010000),zeros(12),u32(0x00010000),zeros(12),u32(0x40000000));
+const audioRate=48000;
+const noteFrequency=pitch=>196*2**(pitch/12);
+
+function scheduleNote(context,output,pitch,time) {
+  const tone=context.createOscillator(),gain=context.createGain();
+  tone.frequency.value=noteFrequency(pitch);
+  gain.gain.setValueAtTime(.0001,time);
+  gain.gain.exponentialRampToValueAtTime(.07,time+.017);
+  gain.gain.exponentialRampToValueAtTime(.0001,time+.18);
+  tone.connect(gain);gain.connect(output);
+  tone.start(time);tone.stop(time+.19);
+}
+
+function audioTrack(audio,offset,movieDuration) {
+  const {config,packets,delay}=audio;
+  const descriptor=(tag,...fields)=>join(bytes(tag,fields.reduce((length,field)=>length+field.length,0)),...fields);
+  const decoder=descriptor(4,bytes(0x40,0x15),zeros(3),u32(96000),u32(96000),descriptor(5,config));
+  const esds=fullBox('esds',0,descriptor(3,u16(2),bytes(0),decoder,descriptor(6,bytes(2))));
+  const mp4a=box('mp4a',zeros(6),u16(1),zeros(8),u16(1),u16(16),zeros(4),u32(audioRate*65536),esds);
+  const table=box('stbl',
+    fullBox('stsd',0,u32(1),mp4a),
+    fullBox('stts',0,u32(1),u32(packets.length),u32(1024)),
+    fullBox('stsc',0,u32(1),u32(1),u32(packets.length),u32(1)),
+    fullBox('stsz',0,u32(0),u32(packets.length),...packets.map(packet=>u32(packet.length))),
+    fullBox('stco',0,u32(1),u32(offset)));
+  const dref=fullBox('dref',0,u32(1),fullBox('url ',1));
+  const minf=box('minf',fullBox('smhd',0,zeros(4)),box('dinf',dref),table);
+  return box('trak',
+    fullBox('tkhd',7,zeros(8),u32(2),zeros(4),u32(movieDuration),zeros(12),u16(256),zeros(2),matrix,zeros(8)),
+    box('edts',fullBox('elst',0,u32(1),u32(movieDuration),u32(delay),u16(1),u16(0))),
+    box('mdia',fullBox('mdhd',0,zeros(8),u32(audioRate),u32(packets.length*1024),u16(0x55c4),u16(0)),
+      fullBox('hdlr',0,zeros(4),ascii('soun'),zeros(12),ascii('Bounce notes\0')),minf));
+}
+
+function makeMp4(config,samples,fps,width,height,audio) {
+  const count=samples.length;
+  const ftyp=box('ftyp',ascii('isom'),u32(512),ascii('isomiso2avc1mp41'));
+  const access=samples.map((sample,index)=>sample.key?index+1:0).filter(Boolean);
+  const sizes=samples.map(sample=>u32(sample.data.length));
+  const mediaBytes=samples.reduce((size,sample)=>size+sample.data.length,0);
+  const avc1=box('avc1',zeros(6),u16(1),zeros(16),u16(width),u16(height),
+    u32(0x00480000),u32(0x00480000),zeros(4),u16(1),zeros(32),u16(24),u16(0xffff),box('avcC',config));
+  const stbl=box('stbl',
+    fullBox('stsd',0,u32(1),avc1),
+    fullBox('stts',0,u32(1),u32(count),u32(1)),
+    fullBox('stss',0,u32(access.length),...access.map(u32)),
+    fullBox('stsc',0,u32(1),u32(1),u32(count),u32(1)),
+    fullBox('stsz',0,u32(0),u32(count),...sizes),
+    fullBox('stco',0,u32(1),u32(ftyp.length+8)));
+  const dref=fullBox('dref',0,u32(1),fullBox('url ',1));
+  const minf=box('minf',fullBox('vmhd',1,zeros(8)),box('dinf',dref),stbl);
+  const mdia=box('mdia',
+    fullBox('mdhd',0,zeros(8),u32(fps),u32(count),u16(0x55c4),u16(0)),
+    fullBox('hdlr',0,zeros(4),ascii('vide'),zeros(12),ascii('Ball Escape Studio\0')),
+    minf);
+  const trak=box('trak',fullBox('tkhd',7,zeros(8),u32(1),zeros(4),u32(count),
+    zeros(16),matrix,u32(width*65536),u32(height*65536)),mdia);
+  const tracks=audio?[trak,audioTrack(audio,ftyp.length+8+mediaBytes,count)]:[trak];
+  const movie=box('moov',fullBox('mvhd',0,zeros(8),u32(fps),u32(count),u32(65536),
+    u16(256),zeros(10),matrix,zeros(24),u32(audio?3:2)),...tracks);
+  const packets=audio?.packets??[];
+  const header=join(u32(mediaBytes+packets.reduce((total,packet)=>total+packet.length,0)+8),ascii('mdat'));
+  return new Blob([ftyp,header,...samples.map(sample=>sample.data),...packets,movie],{type:'video/mp4'});
+}
+
+const canUseVideoEncoder = () => typeof VideoEncoder==='function'&&typeof VideoFrame==='function';
+function yieldFrame() {
+  return new Promise(resolve=>{
+    const channel=new MessageChannel();
+    channel.port1.onmessage=()=>{
+      channel.port1.close();channel.port2.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
+}
+
+function waitForEncoder(encoder,signal) {
+  return new Promise(resolve=>{
+    const timeout=setTimeout(done,60);
+    encoder.addEventListener('dequeue',done,{once:true});
+    signal.addEventListener('abort',done,{once:true});
+    if(encoder.encodeQueueSize<6||signal.aborted) done();
+    function done() {
+      clearTimeout(timeout);
+      encoder.removeEventListener('dequeue',done);
+      signal.removeEventListener('abort',done);
+      resolve();
+    }
+  });
+}
+
+async function exactConfig(settings) {
+  if(!canUseVideoEncoder()) return null;
+  const base={width:WIDTH,height:HEIGHT,framerate:settings.fps,
+    bitrate:Math.min(8500000,Math.floor(76*1024**2*8/settings.duration)),
+    bitrateMode:'constant',latencyMode:'realtime',avc:{format:'avc'}};
+  for(const codec of ['avc1.42002a','avc1.420033','avc1.4d002a']) {
+    try {
+      const proposed={...base,codec};
+      const response=await VideoEncoder.isConfigSupported(proposed);
+      if(!response.supported) continue;
+      if(!settings.exportSound) return {video:proposed};
+      if(typeof AudioEncoder!=='function'||typeof AudioData!=='function') return null;
+      const audio={codec:'mp4a.40.2',sampleRate:audioRate,numberOfChannels:1,bitrate:96000,aac:{format:'aac'}};
+      return (await AudioEncoder.isConfigSupported(audio)).supported?{video:proposed,audio}:null;
+    } catch {}
+  }
+  return null;
+}
+
+async function encodeNotes(events,duration,signal,config) {
+  const length=audioRate*duration,pcm=new Float32Array(length);
+  for(const event of events) {
+    const start=Math.round(event.time*audioRate),frequency=TAU*noteFrequency(event.pitch)/audioRate;
+    for(let i=0;i<Math.min(.18*audioRate,length-start);i++) {
+      const amplitude=i<.017*audioRate
+        ?.0001*(700**(i/(.017*audioRate)))
+        :.07*((1/700)**((i/audioRate-.017)/.163));
+      pcm[start+i]+=amplitude*Math.sin(i*frequency);
+    }
+  }
+  const packets=[];
+  let description,problem,firstTimestamp;
+  const encoder=new AudioEncoder({
+    output(chunk,metadata) {
+      firstTimestamp??=chunk.timestamp;
+      if(metadata.decoderConfig?.description) {
+        description=new Uint8Array(metadata.decoderConfig.description).slice();
+      }
+      const packet=new Uint8Array(chunk.byteLength);
+      chunk.copyTo(packet);
+      packets.push(packet);
+    },
+    error(error) {problem=error;},
+  });
+  try {
+    encoder.configure(config);
+    const buffer=new Float32Array(1024);
+    for(let start=0;start<length;start+=buffer.length) {
+      while(encoder.encodeQueueSize>=6&&!problem&&!signal.aborted) await waitForEncoder(encoder,signal);
+      signal.throwIfAborted();
+      if(problem) throw problem;
+      buffer.fill(0);buffer.set(pcm.subarray(start,start+buffer.length));
+      const frame=new AudioData({format:'f32',sampleRate:audioRate,numberOfChannels:1,
+        numberOfFrames:buffer.length,timestamp:Math.round(start*1e6/audioRate),data:buffer});
+      try {encoder.encode(frame);} finally {frame.close();}
+    }
+    await encoder.flush();
+    signal.throwIfAborted();
+    if(problem) throw problem;
+    if(!description||!packets.length) throw new Error('Видеокодировщик не вернул звуковую дорожку.');
+    return {config:description,packets,delay:Math.max(0,Math.round(-firstTimestamp*audioRate/1e6))};
+  } finally {if(encoder.state!=='closed') encoder.close();}
+}
+
+async function encodeExact(settings,canvas,progress,signal,{video,audio}) {
+  const player=new ReelPlayer(canvas,settings.reel);
+  const samples=[],frames=settings.duration*settings.fps;
+  let decoderConfig,problem;
+  const encoder=new VideoEncoder({
+    output(chunk,metadata) {
+      if(metadata.decoderConfig?.description) {
+        decoderConfig=new Uint8Array(metadata.decoderConfig.description).slice();
+      }
+      const data=new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({data,key:chunk.type==='key',index:Math.round(chunk.timestamp*settings.fps/1e6)});
+    },
+    error(error) {problem=error;},
+  });
+  const pending=()=>{signal.throwIfAborted();if(problem)throw problem;};
+  try {
+    encoder.configure(video);
+    let sliceEnd=performance.now()+12;
+    for(let i=0;i<frames;i++) {
+      pending();
+      while(encoder.encodeQueueSize>=6) {
+        await waitForEncoder(encoder,signal);
+        pending();
+      }
+      const time=i/settings.fps;
+      player.draw(time);
+      const timestamp=Math.round(time*1e6);
+      const duration=Math.round((i+1)*1e6/settings.fps)-timestamp;
+      const frame=new VideoFrame(canvas,{timestamp,duration});
+      try {encoder.encode(frame,{keyFrame:i%(settings.fps*2)===0});}
+      finally {frame.close();}
+      if(i%8===0) progress(i/frames);
+      if(performance.now()>=sliceEnd) {
+        await yieldFrame();
+        sliceEnd=performance.now()+12;
+      }
+    }
+    await encoder.flush();
+    pending();
+    if(!decoderConfig || samples.length!==frames || samples.some((sample,i)=>sample.index!==i)) {
+      throw new Error('Видеокодировщик пропустил или переставил кадры.');
+    }
+    const sound=audio?await encodeNotes(player.events,settings.duration,signal,audio):null;
+    return makeMp4(decoderConfig,samples,settings.fps,WIDTH,HEIGHT,sound);
+  } finally {
+    if(encoder.state!=='closed') encoder.close();
+  }
+}
+
+async function recordFallback(settings,canvas,progress,signal,context) {
+  if(!canvas.captureStream||typeof MediaRecorder!=='function') {
+    throw new Error('Этот браузер не поддерживает запись Canvas. Открой студию в Chrome или Safari.');
+  }
+  const player=new ReelPlayer(canvas,settings.reel);
+  player.draw(0);
+  let output;
+  if(settings.exportSound) {
+    if(!context) throw new Error('Браузер не смог открыть звуковой движок.');
+    await context.resume();
+    output=context.createMediaStreamDestination();
+  }
+  const stream=canvas.captureStream(settings.fps);
+  if(output) for(const track of output.stream.getAudioTracks()) stream.addTrack(track);
+  const types=output?['video/mp4','video/webm;codecs=vp8,opus','video/webm']
+    :['video/mp4','video/webm;codecs=vp8','video/webm'];
+  const type=types.find(item=>MediaRecorder.isTypeSupported(item));
+  const options={videoBitsPerSecond:Math.min(7850000,Math.floor(76*1024**2*8/settings.duration))};
+  let recorder;
+  try {recorder=new MediaRecorder(stream,type?{...options,mimeType:type}:options);}
+  catch(error) {for(const track of stream.getTracks()) track.stop();throw error;}
+  return new Promise((resolve,reject)=>{
+    const chunks=[];
+    const total=settings.duration;
+    let animation=0,activated=0,warm=0,finish=0,recordingError,noteOffset=0;
+    function cleanup() {
+      cancelAnimationFrame(animation);
+      signal.removeEventListener('abort',cancel);
+      for(const track of stream.getTracks()) track.stop();
+    }
+    function cancel() {
+      if(recorder.state!=='inactive') recorder.stop();
+    }
+    function paint(now) {
+      if(!warm) warm=now;
+      if(!activated&&now-warm>700) activated=now;
+      const time=activated?Math.min(total,(now-activated)/1000):0;
+      player.draw(time);
+      if(output) while(noteOffset<player.events.length) {
+        scheduleNote(context,output,player.events[noteOffset++].pitch,context.currentTime);
+      }
+      progress(time/total);
+      if(time>=total) {
+        finish ||= now;
+        if(now-finish>=420) {cancel();return;}
+      }
+      animation=requestAnimationFrame(paint);
+    }
+    recorder.ondataavailable=event=>{
+      if(!event.data.size) return;
+      chunks.push(event.data);
+      activated ||= performance.now();
+    };
+    recorder.onerror=event=>{recordingError=event.error??new Error('Ошибка записи видео.');};
+    recorder.onstop=()=>{
+      cleanup();
+      if(signal.aborted) {reject(signal.reason);return;}
+      if(recordingError) {reject(recordingError);return;}
+      if(!chunks.length){reject(new Error('Запись пуста. Проверь поддержку видео в браузере.'));return;}
+      resolve(new Blob(chunks,{type:recorder.mimeType||chunks[0].type}));
+    };
+    try {
+      signal.throwIfAborted();
+      signal.addEventListener('abort',cancel,{once:true});
+      recorder.start(250);
+      animation=requestAnimationFrame(paint);
+    } catch(error) {cleanup();reject(error);}
+  });
+}
+
+const get=id=>document.getElementById(id);
+const canvas=get('canvas');
+const memberConfigs=new Map(MODES.map(mode=>[mode.id,defaultsFor(mode.id)]));
+const btns=new Map();
+const swatchButtons=new Map();
+const follow=[];
+const gravitySetting=['gravity','Гравитация',0,1,.05,'×'];
+const modeParameters={
+  ring:[['rings','Количество колец',1,5000,1,'','number'],['batch','Кольца в секции',1,400,1,''],['gap','Окно выхода',30,100,1,'°']],
+  escape:[['escapeRings','Количество колец',3,9,1,''],['escapeGap','Ширина зазора',28,86,1,'°']],
+  spring:[['springGap','Ширина выхода',16,55,1,'°']],
+  grow:[['growth','Рост за отскок',1.04,1.32,.01,'×']],
+  speed:[['cap','Предел разгона',1.45,3.8,.05,'×']],
+  paint:[['growth','Рост за отскок',1.04,1.32,.01,'×'],['trailWidth','Ширина ленты',.65,1.28,.01,'×']],
+  strings:[['growth','Рост за отскок',1.03,1.25,.01,'×'],['thread','Яркость нитей',.25,1,.05,''],['threadWidth','Толщина нити',1,22,.5,' px']],
+  wall:[['bricks','Размер бугорков',34,92,1,' px'],['wallGrowth','Рост бугорка за удар',.2,.8,.05,'×'],['wallShrink','Уменьшение шара за удар',0,8,.5,'%']],
+  mosaic:[['tileSize','Размер плитки',28,72,2,' px'],['mosaicBall','Диаметр шарика в плитках',.5,4,.1,'×']],
+  orbit:[['ribbon','Длина яркого следа',.7,4,.1,' с']],
+};
+let settings, player, time=0, frameTime=0, running=true, audio=null, audioOffset=0;
+let job, resultUrl, pendingUse;
+let plan, planTimer, sampleEnd=null, seekFrame=0, seekToken=0, seeking=false, displayed=-1;
+const studioParams=new URLSearchParams(location.search);
+const embedded=window.parent!==window&&studioParams.get('editor')==='1';
+const parentOrigin=new URL(document.URL).origin;
+const paletteKey='clipfinder.ball-studio.palette';
+const numberFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const timeFormat=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1});
+
+function controlButton(text,action) {
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=text;
+  button.addEventListener('click',action);
+  return button;
+}
+
+function clearResult() {
+  pendingUse=null;
+  get('result').replaceChildren();
+  if(resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl=undefined;
+}
+
+function resetPreview(clear=true) {
+  cancelAnimationFrame(seekFrame);
+  seekToken++;
+  seeking=false;
+  if(clear) {
+    clearTimeout(planTimer);
+    plan=currentReel();
+    showForecast();
+  }
+  get('seek').max=settings.duration;
+  player=new ReelPlayer(canvas,plan);
+  time=frameTime=audioOffset=0;
+  sampleEnd=null;
+  running=true;
+  get('play').textContent='Пауза';
+  renderAt(0);
+}
+
+function currentReel() {
+  const following=follow.map(item=>({limit:item.limit,
+    settings:{...memberConfigs.get(item.mode),palette:item.palette,seed:item.seed}}));
+  const first=get('first-limit');
+  const limit=Number.isFinite(first.valueAsNumber)?clamp(first.valueAsNumber,3,120):null;
+  if(embedded) for(const entry of following) entry.settings.compactFootage=true;
+  return planReel({...settings,compactFootage:embedded},following,get('continue-scenes').checked,limit);
+}
+
+function showForecast() {
+  const part=plan.parts[0],{finish,opened,escaped}=part;
+  showAutoFit(part);
+  const count=numberFormat.format;
+  let forecast='';
+  if(finish!=null) {
+    forecast='Первая развязка на '+timeFormat.format(finish)+' с.';
+  } else if(escaped!==undefined) {
+    forecast='Шарик пройдёт '+escaped+' из '+settings.escapeRings+' колец за первую сцену.';
+  } else if(opened!==undefined) {
+    forecast='В первой сцене откроется '+count(opened)+' из '+count(settings.rings)+' колец.';
+  }
+  if(ringMode(settings.mode)&&part.settings.batch>settings.batch) {
+    forecast+=' Сейчас '+count(part.settings.batch)+' колец в секции.';
+  }
+  get('forecast').textContent=forecast;
+  const list=get('reel-marks');
+  list.replaceChildren();
+  if(plan.parts.length>1) for(const [index,entry] of plan.parts.entries()){
+    const item=document.createElement('li');
+    const label=MODES.find(mode=>mode.id===entry.settings.mode).name;
+    const mark=controlButton(timeFormat.format(entry.start)+' с · '+label,()=>{
+      running=false;
+      sampleEnd=null;
+      get('play').textContent='Продолжить';
+      void seekTo(entry.start);
+    });
+    mark.dataset.reelIndex=index;
+    mark.title=PALETTES.find(([id])=>id===entry.settings.palette)[1];
+    item.append(mark);
+    list.append(item);
+  }
+}
+
+function showAutoFit(part) {
+  const {settings:fitted,finish}=part;
+  const enabled=settings.autoFit;
+  const calculated=enabled&&Number.isFinite(finish);
+  get('auto-fit').setAttribute('aria-pressed',String(enabled));
+  get('autoFinale').disabled=enabled;
+  get('autoFinale').checked=calculated||settings.autoFinale;
+  updateGrowthLabel();
+  for(const key of AUTO_FIELDS[settings.mode]) {
+    const input=get('setting-'+key);
+    if(!input) continue;
+    const suffix=input.dataset.suffix;
+    const value=(calculated?fitted:settings)[key];
+    input.disabled=calculated;
+    input.min=calculated?Math.min(value,Number(input.dataset.manualMin)):input.dataset.manualMin;
+    input.max=calculated?Math.max(value,Number(input.dataset.manualMax)):input.dataset.manualMax;
+    input.step=calculated?'any':input.dataset.manualStep;
+    input.value=value;
+    const label=numberFormat.format(value)+suffix;
+    input.setAttribute('aria-valuetext',label);
+    input.closest('label').querySelector('output').value=label;
+  }
+  const note=get('auto-fit-note');
+  note.hidden=!enabled;
+  note.textContent=calculated?'Скорость рассчитана на '+numberFormat.format(fitted.duration)+' с.':
+    'Для текущих настроек развязка не рассчитана.';
+  if(calculated&&settings.mode==='spring'&&fitted.springAngle!==undefined) {
+    note.textContent+=' Подобран угол запуска.';
+  }
+}
+
+get('auto-fit').addEventListener('click',()=>{
+  if(job) return;
+  settings.autoFit=!settings.autoFit;
+  resetPreview();
+});
+
+function showFollow() {
+  const container=get('reel-rows');
+  container.replaceChildren();
+  follow.forEach((item,index)=>{
+    const row=document.createElement('div');
+    row.className='reel-row';
+    const palette=document.createElement('select');
+    for(const [id,title] of PALETTES) palette.add(new Option(title,id));
+    palette.value=item.palette;
+    palette.setAttribute('aria-label','Палитра сцены '+(index+2));
+    palette.addEventListener('change',()=>{item.palette=palette.value;resetPreview();});
+    const seconds=document.createElement('input');
+    seconds.type='number';seconds.min=3;seconds.max=120;seconds.step=1;seconds.value=item.limit;
+    seconds.setAttribute('aria-label','Длительность сцены '+(index+2));
+    seconds.addEventListener('input',()=>{
+      if(!seconds.validity.valid||!Number.isFinite(seconds.valueAsNumber)) return;
+      item.limit=seconds.valueAsNumber;
+      settingsChanged();
+    });
+    seconds.addEventListener('change',()=>{
+      item.limit=Number.isFinite(seconds.valueAsNumber)?clamp(seconds.valueAsNumber,3,120):10;
+      seconds.value=item.limit;
+      resetPreview();
+    });
+    const label=document.createElement('small');
+    label.textContent=(index+2)+'. '+MODES.find(mode=>mode.id===item.mode).name+' · до указанного времени';
+    const remove=controlButton('Убрать',()=>{follow.splice(index,1);showFollow();resetPreview();});
+    row.append(label,palette,seconds,remove);
+    container.append(row);
+  });
+  get('reel-add').disabled=follow.length>=4;
+}
+
+for(const mode of MODES) get('next-mode').add(new Option(mode.name,mode.id));
+get('reel-add').addEventListener('click',()=>{
+  if(follow.length>=4) return;
+  const mode=get('next-mode').value;
+  const config=memberConfigs.get(mode);
+  const last=follow.at(-1)?.palette??settings.palette;
+  follow.push({mode,limit:10,palette:config.palette===last?nextScenePalette(last):config.palette,
+    seed:(config.seed+104729*(follow.length+1)-1)%9999999+1});
+  showFollow();
+  resetPreview();
+});
+for(const id of ['first-limit','continue-scenes']) get(id).addEventListener('change',()=>resetPreview());
+get('first-limit').addEventListener('input',settingsChanged);
+
+function settingsChanged() {
+  clearTimeout(planTimer);
+  planTimer=setTimeout(()=>resetPreview(),90);
+}
+
+function renderAt(position,updateTime=true) {
+  player.draw(position);
+  if(!updateTime&&Math.floor(position*10)===displayed) return;
+  displayed=Math.floor(position*10);
+  for(const button of get('reel-marks').querySelectorAll('button')){
+    button.setAttribute('aria-current',String(Number(button.dataset.reelIndex)===player.index));
+  }
+  get('seek').value=position;
+  get('time').textContent=timeFormat.format(position)+' / '+settings.duration+' с';
+  get('seek').setAttribute('aria-valuetext',timeFormat.format(position)+' с');
+}
+
+async function seekTo(position) {
+  const current=++seekToken;
+  seeking=true;
+  frameTime=0;
+  if(position<player.time||player.indexAt(position)!==player.index) player.resetAt(position);
+  let deadline=performance.now()+9;
+  while(player.time+.25<position) {
+    player.advance(player.time+.25);
+    if(performance.now()<deadline) continue;
+    await yieldFrame();
+    if(current!==seekToken) return false;
+    deadline=performance.now()+9;
+  }
+  time=position;
+  renderAt(time);
+  audioOffset=player.events.length;
+  seeking=false;
+  return true;
+}
+
+function applySavedColors(value) {
+  if(!Array.isArray(value)||value.length!==5||!value.every(color=>/^#[0-9a-f]{6}$/i.test(color))) return;
+  for(const config of memberConfigs.values()) config.colors=[...value];
+  if(settings?.palette==='custom') {
+    showPalette();
+    settingsChanged();
+  }
+}
+
+function saveColors(colors) {
+  applySavedColors(colors);
+  if(embedded) window.parent.postMessage({type:'clipfinder:studio-save-palette',colors},parentOrigin);
+  else try {localStorage.setItem(paletteKey,JSON.stringify(colors));} catch {}
+}
+
+function slider(parent,key,name,min,max,step,suffix,type='range') {
+  const row=document.createElement('label');
+  row.className='metric';
+  const heading=document.createElement('span');
+  const label=document.createElement('span');
+  label.textContent=name;
+  const result=document.createElement('output');
+  result.setAttribute('aria-hidden','true');
+  result.value=numberFormat.format(settings[key])+suffix;
+  heading.append(label,result);
+  const input=document.createElement('input');
+  input.id='setting-'+key;
+  input.dataset.suffix=suffix;
+  input.setAttribute('aria-label',name);
+  input.type=type;
+  if(type==='number') {
+    result.hidden=true;
+    input.addEventListener('change',()=>{input.value=settings[key];});
+  }
+  input.dataset.manualMin=min;
+  input.dataset.manualMax=max;
+  input.dataset.manualStep=step;
+  input.min=min;input.max=max;input.step=step;input.value=settings[key];
+  input.setAttribute('aria-valuetext',result.value);
+  input.addEventListener('input',()=>{
+    if(!input.validity.valid||!Number.isFinite(input.valueAsNumber)) return;
+    settings[key]=input.valueAsNumber;
+    result.value=numberFormat.format(settings[key])+suffix;
+    input.setAttribute('aria-valuetext',result.value);
+    settingsChanged();
+  });
+  row.append(heading,input);
+  parent.append(row);
+}
+
+function showPalette() {
+  const palette=PALETTES.find(row=>row[0]===settings.palette);
+  get('palette-name').textContent=palette[1];
+  get('custom-palette').hidden=palette[0]!=='custom';
+  for(const [id,button] of swatchButtons) {
+    button.setAttribute('aria-pressed',String(id===settings.palette));
+    if(id==='custom') button.style.background=`linear-gradient(100deg,${settings.colors.join(',')})`;
+  }
+  get('custom-palette').querySelectorAll('input').forEach((input,index)=>{input.value=settings.colors[index];});
+}
+
+function selectMode(id) {
+  if(job) return;
+  const recording=settings&&{duration:settings.duration,fps:settings.fps,exportSound:settings.exportSound};
+  settings=memberConfigs.get(id);
+  if(recording) Object.assign(settings,recording);
+  const mode=MODES.find(item=>item.id===id);
+  for(const [key,button] of btns) button.setAttribute('aria-pressed',String(key===id));
+  get('scene-title').textContent=mode.name;
+  get('scene-description').textContent=mode.text;
+  const motion=get('motion');
+  motion.replaceChildren();
+  slider(motion,'speed','Скорость полёта',95,850,5,' px/s');
+  if(supportsGravity(id)) slider(motion,...gravitySetting);
+  for(const field of modeParameters[id]) slider(motion,...field);
+  if(id==='orbit') {
+    const field=document.createElement('label');
+    field.className='metric';
+    field.append('Итоговая форма');
+    const select=document.createElement('select');
+    select.add(new Option('Сюрприз','surprise'));
+    for(const [shape,title] of ORBIT_SHAPES) select.add(new Option(title,shape));
+    select.value=settings.orbitShape;
+    select.addEventListener('change',()=>{settings.orbitShape=select.value;resetPreview();});
+    field.append(select);
+    motion.append(field);
+  }
+  get('color-settings').replaceChildren();
+  slider(get('color-settings'),'saturation','Насыщенность',.50,1.35,.05,'×');
+  for(const key of ['colorMode','background','duration','fps','seed']) get(key).value=settings[key];
+  for(const key of ['hud','trail','sound','autoFinale','exportSound']) get(key).checked=settings[key];
+  get('trail').closest('label').hidden=!supportsTrail(id);
+  get('finale-setting').hidden=!supportsTrail(id);
+  updateGrowthLabel();
+  showPalette();
+  resetPreview();
+}
+
+function updateGrowthLabel() {
+  const input=get('setting-growth');
+  if(settings.mode!=='grow'||!input) return;
+  const name=settings.autoFinale&&!settings.autoFit?'Темп роста':'Рост за отскок';
+  input.setAttribute('aria-label',name);
+  input.closest('label').querySelector('span span').textContent=name;
+}
+
+let group;
+for(const mode of MODES) {
+  if(mode.group!==group) {
+    group=mode.group;
+    const heading=document.createElement('h3');
+    heading.textContent=group;
+    get('modes').append(heading);
+  }
+  const button=controlButton(mode.name,()=>selectMode(mode.id));
+  const poster=document.createElement('canvas');
+  poster.className='mode-thumb';
+  poster.width=90;poster.height=160;
+  poster.setAttribute('aria-hidden','true');
+  button.prepend(poster);
+  btns.set(mode.id,button);
+  get('modes').append(button);
+}
+for(const [id,title,...colors] of PALETTES) {
+  const button=controlButton('',()=>{
+    settings.palette=id;
+    showPalette();
+    settingsChanged();
+  });
+  button.title=title;
+  button.className='swatch';
+  button.setAttribute('aria-label',title);
+  if(colors.length) button.style.background=`linear-gradient(100deg,${colors.join(',')})`;
+  swatchButtons.set(id,button);
+  get('swatches').append(button);
+}
+for(let i=0;i<5;i++) {
+  const input=document.createElement('input');
+  input.type='color';
+  input.setAttribute('aria-label','Цвет '+(i+1));
+  input.addEventListener('input',()=>{
+    settings.colors[i]=input.value;
+    saveColors(settings.colors);
+  });
+  get('custom-palette').append(input);
+}
+
+function syncNumber(input,key) {
+  const fallback=defaultsFor(settings.mode)[key];
+  settings[key]=clamp(Math.round(input.valueAsNumber||fallback),Number(input.min),Number(input.max));
+  input.value=settings[key];
+}
+for(const key of ['colorMode','background','fps','duration','seed','hud','trail','sound','autoFinale','exportSound']) {
+  const input=get(key);
+  if(key==='duration') input.addEventListener('input',()=>{
+    if(!input.validity.valid||!Number.isInteger(input.valueAsNumber)) return;
+    settings.duration=input.valueAsNumber;
+    settingsChanged();
+  });
+  input.addEventListener('change',()=>{
+    if(input.type==='number') syncNumber(input,key);
+    else if(input.type==='checkbox') settings[key]=input.checked;
+    else settings[key]=key==='fps'?Number(input.value):input.value;
+    if((key==='sound'||key==='exportSound')&&input.checked) {
+      try {
+        const Audio=window.AudioContext||window.webkitAudioContext;
+        audio ||= new Audio();
+        void audio.resume().catch(()=>{});
+      } catch{}
+    }
+    if(key==='autoFinale') updateGrowthLabel();
+    if(key!=='exportSound'&&key!=='sound') resetPreview();
+  });
+}
+
+function playNote(pitch) {
+  if(!audio||audio.state!=='running') return;
+  scheduleNote(audio,audio.destination,pitch,audio.currentTime);
+}
+
+function preview(now) {
+  requestAnimationFrame(preview);
+  if(job||!running||seeking||document.hidden) {frameTime=0;return;}
+  if(frameTime&&now-frameTime<14) return;
+  if(frameTime) time=Math.min(sampleEnd??settings.duration,time+(now-frameTime)/1000);
+  frameTime=now;
+  renderAt(time,time>=(sampleEnd??settings.duration));
+  while(audioOffset<player.events.length) {
+    const next=player.events[audioOffset++];
+    if(settings.sound&&time-next.time<.12) playNote(next.pitch);
+  }
+  if(time>=(sampleEnd??settings.duration)) {
+    running=false;
+    sampleEnd=null;
+    get('play').textContent=time>=settings.duration?'Повторить':'Продолжить';
+  }
+}
+
+get('restart').addEventListener('click',()=>resetPreview(false));
+get('play').addEventListener('click',()=>{
+  if(time>=settings.duration) {resetPreview(false);return;}
+  running=!running;
+  frameTime=0;
+  get('play').textContent=running?'Пауза':'Продолжить';
+});
+get('seek').addEventListener('input',()=>{
+  running=false;
+  sampleEnd=null;
+  get('play').textContent='Продолжить';
+  seekToken++;
+  cancelAnimationFrame(seekFrame);
+  const position=get('seek').valueAsNumber;
+  seekFrame=requestAnimationFrame(()=>void seekTo(position));
+});
+get('sample').addEventListener('click',async()=>{
+  const start=Math.min(time,settings.duration-3);
+  if(!await seekTo(start)) return;
+  sampleEnd=start+3;
+  running=true;
+  get('play').textContent='Пауза';
+});
+get('new-seed').addEventListener('click',()=>{
+  settings.seed=(settings.seed+1+Math.floor(Math.random()*9999998)-1)%9999999+1;
+  get('seed').value=settings.seed;
+  resetPreview();
+});
+function showCrop() {
+  const split=get('split-preview').checked;
+  get('viewport').classList.toggle('split',split);
+  get('crop-setting').hidden=!split;
+  canvas.style.objectPosition='50% '+get('crop-y').value+'%';
+}
+function resizePreview() {
+  if(!player) return;
+  const pixels=get('viewport').clientWidth*Math.min(devicePixelRatio||1,2);
+  const width=clamp(Math.round(pixels/18)*18,360,720);
+  if(canvas.width===width) return;
+  canvas.width=width;canvas.height=width*16/9;
+  player.resize();
+  if(!seeking) renderAt(time);
+}
+new ResizeObserver(resizePreview).observe(get('viewport'));
+get('split-preview').addEventListener('change',showCrop);
+get('crop-y').addEventListener('input',showCrop);
+
+function lock(value) {
+  for(const id of ['settings','restart','play','sample','seek','export']) get(id).disabled=value;
+  for(const button of btns.values()) button.disabled=value;
+  for(const button of get('reel-marks').querySelectorAll('button')) button.disabled=value;
+  get('cancel').hidden=!value;
+}
+
+function showResult(blob,exact) {
+  const webm=blob.type.includes('webm');
+  const filename='Ball Escape - '+(plan.parts.length>1?'sequence':settings.mode)+'-'+settings.duration+'s.'+(webm?'webm':'mp4');
+  resultUrl=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=resultUrl;
+  link.download=filename;
+  link.textContent=webm?'Скачать WebM':'Скачать MP4';
+  get('result').append(link);
+  if(embedded) {
+    pendingUse=controlButton('Добавить футаж в клип',()=>{
+      pendingUse.disabled=true;
+      get('status').textContent='Передаём футаж в ClipFinder…';
+      window.parent.postMessage({type:'clipfinder:footage',blob,name:filename,cropY:get('crop-y').valueAsNumber},parentOrigin);
+    });
+    get('result').append(pendingUse);
+  }
+  const size=Math.round(blob.size/1024**2*10)/10;
+  get('status').textContent=(exact?'Готово · '+settings.duration+' с · ':'Запись готова · ')+size+' МБ';
+}
+
+window.addEventListener('message',event=>{
+  if(!embedded||event.source!==window.parent||event.origin!==parentOrigin) return;
+  if(event.data?.type==='clipfinder:studio-palette') {
+    applySavedColors(event.data.colors);
+    return;
+  }
+  if(!pendingUse||event.data?.type!=='clipfinder:footage-status') return;
+  pendingUse.disabled=event.data.busy===true;
+  get('status').textContent=event.data.message;
+});
+
+get('export').addEventListener('click',async()=>{
+  if(job) return;
+  cancelAnimationFrame(seekFrame);
+  seekToken++;
+  seeking=false;
+  syncNumber(get('duration'),'duration');
+  syncNumber(get('seed'),'seed');
+  settings.fps=Number(get('fps').value);
+  clearTimeout(planTimer);
+  plan=currentReel();
+  showForecast();
+  const renderSettings={...settings,reel:plan};
+  const request=new AbortController();
+  job=request;
+  clearResult();
+  lock(true);
+  get('progress').hidden=false;
+  get('progress').value=0;
+  get('status').textContent='Подбираем видеокодировщик…';
+  let exact=false;
+  const exportCanvas=document.createElement('canvas');
+  exportCanvas.width=WIDTH;
+  exportCanvas.height=HEIGHT;
+  try {
+    const config=await exactConfig(renderSettings);
+    request.signal.throwIfAborted();
+    let blob;
+    const update=fraction=>{get('progress').value=fraction;};
+    if(config) {
+      get('status').textContent='Рисуем кадры и собираем MP4…';
+      try {
+        blob=await encodeExact(renderSettings,exportCanvas,update,request.signal,config);
+        exact=true;
+      } catch(error) {
+        request.signal.throwIfAborted();
+        console.info('Точный MP4 недоступен в этом браузере',error.message);
+      }
+    }
+    if(!blob) {
+      get('progress').value=0;
+      get('status').textContent='Записываем в реальном времени. Оставь вкладку открытой.';
+      blob=await recordFallback(renderSettings,exportCanvas,update,request.signal,audio);
+    }
+    get('progress').value=1;
+    showResult(blob,exact);
+  } catch(error) {
+    get('status').textContent=request.signal.aborted?'Экспорт отменён.':error.message;
+    get('progress').hidden=true;
+  } finally {
+    job=null;
+    lock(false);
+    resetPreview(false);
+    running=false;
+    get('play').textContent='Воспроизвести';
+  }
+});
+
+get('cancel').addEventListener('click',()=>job?.abort());
+
+if(embedded) {
+  for(const link of document.querySelectorAll('.studio-nav')) link.hidden=true;
+  const duration=get('duration'),requested=Number(studioParams.get('seconds'));
+  duration.min=3;
+  const seconds=Number.isInteger(requested)&&requested>=3&&requested<=120?requested:30;
+  for(const config of memberConfigs.values()) Object.assign(config,{duration:seconds,autoFit:true});
+  get('viewport').classList.add('compact-footage');
+  get('split-preview').checked=true;
+  showCrop();
+  window.parent.postMessage({type:'clipfinder:studio-ready'},parentOrigin);
+} else try {applySavedColors(JSON.parse(localStorage.getItem(paletteKey)));} catch {}
+selectMode(embedded?'ring':'paint');
+resizePreview();
+requestAnimationFrame(preview);
+
+function renderPoster(index=0) {
+  const mode=MODES[index];
+  if(!mode) return;
+  if(job) {setTimeout(()=>renderPoster(index),200);return;}
+  const previewSettings={...defaultsFor(mode.id),duration:15,hud:false};
+  const previewScene=new Scene(previewSettings);
+  const thumbnail=new Renderer(btns.get(mode.id).querySelector('canvas'),previewSettings);
+  const position=mode.id==='grow'?12:mode.id==='paint'?10:8;
+  thumbnail.draw(previewScene,position,previewScene.advance(position));
+  setTimeout(()=>renderPoster(index+1),90);
+}
+setTimeout(renderPoster,200);
+
+</script>
+</body>
+</html>

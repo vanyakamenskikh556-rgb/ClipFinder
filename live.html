@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прямой эфир — ClipFinder</title>
+<script>
+if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipFinder/live');
+</script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <a class="brand" href="/ClipFinder"><span class="mark" aria-hidden="true">▶</span> ClipFinder</a>
+    <nav class="page-nav" aria-label="Разделы ClipFinder">
+      <a class="nav-link" href="/ClipFinder">Нарезка записи</a>
+      <a class="nav-link" href="/ClipFinder/live" aria-current="page">Прямой эфир</a>
+      <a class="nav-link" href="/ClipFinder/studio">Студия футажей</a>
+    </nav>
+  </div>
+  <header>
+    <h1>Нарезка прямого эфира</h1>
+    <p>Подключись к эфиру Twitch или YouTube. Клипы появляются во время трансляции.</p>
+  </header>
+  <form id="form" class="live-form">
+    <div class="form-grid">
+    <div class="source-panel">
+    <label for="url">Ссылка на эфир</label>
+    <input id="url" type="url" inputmode="url" placeholder="https://www.twitch.tv/канал или https://www.youtube.com/live/…" aria-describedby="hint">
+    <p class="hint" id="hint">Автопоиск проверяет эфир блоками по пять минут. Ручной поиск доступен раньше, когда в буфере появятся кадры.</p>
+    <details>
+      <summary>Сессия YouTube</summary>
+      <p class="hint">Войди на YouTube в браузере. Если эфир открывается в аккаунте, выбери экспортированный файл cookies.txt для youtube.com. ClipFinder использует его для одного подключения.</p>
+      <label for="youtube-session">Файл cookies.txt (Netscape)</label>
+      <input id="youtube-session" type="file" accept=".txt,text/plain">
+    </details>
+    </div>
+    <div class="form-options">
+    <div class="settings">
+      <label>Длительность клипа<select id="length"><option value="auto" selected>Авто</option><option value="15">15 секунд</option><option value="20">20 секунд</option><option value="25">25 секунд</option><option value="30">30 секунд</option><option value="custom">Указать своё время</option></select></label>
+      <label>Режим поиска<select id="mode"><option value="semantic">По смыслу речи</option><option value="fast">Звук и кадр</option></select></label>
+      <label>Кадрирование<select id="layout"><option value="stack" selected>Вебка сверху · экран снизу</option><option value="fit">Весь кадр + фон</option><option value="fill">Обрезка по центру</option></select></label>
+    </div>
+    <label class="search-mode" id="camera-setting">Вебкамера<select id="camera-position" aria-describedby="camera-hint">
+      <option value="auto" selected>Найти автоматически</option>
+      <option value="top-left">Сверху слева</option><option value="top-right">Сверху справа</option>
+      <option value="bottom-left">Снизу слева</option><option value="bottom-right">Снизу справа</option>
+    </select></label>
+    <p class="hint" id="camera-hint">Укажи угол, если вебка в исходнике не находится автоматически.</p>
+    <label id="custom-length-setting" class="search-mode" hidden>Длительность в секундах
+      <input id="custom-length" type="number" inputmode="numeric" min="1" max="120" step="1" disabled>
+    </label>
+    <fieldset class="review-settings">
+      <legend>Оценка и фильтры</legend>
+      <label class="review-score">Минимальная оценка из 100
+        <input id="min-score" type="number" min="0" max="100" step="1" value="50" required>
+      </label>
+      <label><input id="exclude-profanity" type="checkbox"> Пропускать клипы с матом</label>
+      <label><input id="exclude-adult" type="checkbox"> Пропускать клипы с признаками 18+</label>
+    </fieldset>
+    </div>
+    </div>
+    <p id="version-note" class="hint" role="status" hidden></p>
+    <div class="actions form-actions">
+      <button class="primary" type="submit" id="connect">Подключиться к эфиру</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div class="live-tools" id="tools" hidden>
+      <div class="live-progress">
+        <div id="capture-row" class="progress-row">
+          <div class="progress-heading">
+            <label id="capture-label" for="capture-progress">Запись блока 1</label>
+            <span id="capture-time">00:00 / 05:00</span>
+          </div>
+          <progress id="capture-progress" max="300" value="0" aria-describedby="capture-time"></progress>
+        </div>
+        <div id="analysis-row" class="progress-row" hidden>
+          <div class="progress-heading">
+            <label id="analysis-label" for="analysis-progress">Отбор клипов</label>
+            <span id="analysis-step"></span>
+          </div>
+          <progress id="analysis-progress" max="5" value="0" aria-describedby="analysis-step clip-status"></progress>
+        </div>
+        <p id="clip-status" aria-live="polite"></p>
+      </div>
+      <div class="actions">
+        <button class="primary" type="button" id="make" disabled>Найти клип сейчас</button>
+        <button type="button" id="stop">Остановить захват</button>
+      </div>
+    </div>
+  </form>
+  <section id="results" hidden aria-labelledby="results-title">
+    <div class="results-heading"><h2 id="results-title">Готовые клипы</h2><span id="results-count" class="result-count"></span></div>
+    <p class="hint">Время под клипом отсчитывается от подключения к эфиру.</p>
+    <div class="caption-tools">
+      <details id="caption-picker">
+        <summary>Выбрать клипы</summary>
+        <div id="caption-choices"></div>
+      </details>
+      <label>Стиль субтитров
+        <select id="caption-style">
+          <option value="classic">Белые с обводкой</option>
+          <option value="highlight">Подсветка слова</option>
+          <option value="box">Текст на тёмной плашке</option>
+        </select>
+      </label>
+      <div id="caption-preview" class="caption-preview" data-style="classic" aria-label="Пример стиля"><span>текст <em>субтитров</em></span></div>
+      <button id="caption-generate" type="button" disabled>Сделать субтитры</button>
+      <p class="hint" id="caption-status" role="status">Отметь один или несколько клипов.</p>
+    </div>
+    <div id="clips"></div>
+    <button type="button" id="more" hidden>Создать ещё</button>
+  </section>
+</main>
+<script src="/editor.js"></script>
+<script src="/clip-card.js"></script>
+<script>
+const byId = id => document.getElementById(id);
+const form = byId('form');
+const duration = clipDuration(byId('length'), byId('custom-length'), byId('custom-length-setting'));
+const ready = currentClipFinder(byId('version-note'), '/ClipFinder/live');
+const captionUI = wireCaptions(ready);
+byId('layout').addEventListener('change', event => {
+  const stacked = event.target.value === 'stack';
+  byId('camera-setting').hidden = !stacked;
+  byId('camera-hint').hidden = !stacked;
+});
+const statusLine = byId('status');
+let jobId = null;
+let generation = 0;
+let starting = false;
+
+function setActive(active) {
+  for (const id of ['url', 'youtube-session', 'length', 'mode', 'layout', 'camera-position', 'min-score', 'exclude-profanity', 'exclude-adult', 'connect']) {
+    byId(id).disabled = active;
+  }
+  duration.setBusy(active);
+}
+
+async function post(path, options, body = '') {
+  const headers = {'X-ClipFinder': '1'};
+  if (options) headers['X-Clip-Options'] = clipOptionsHeader(options);
+  const response = await fetch(path, {method: 'POST', headers, body});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function report(error) {
+  statusLine.textContent = error.message;
+  statusLine.classList.add('error');
+}
+
+function showLiveProgress(state) {
+  const capture = byId('capture-progress');
+  capture.max = state.block_length ?? 300;
+  capture.value = state.capture_seconds ?? 0;
+  byId('capture-row').hidden = state.state === 'stopping';
+  updateText(byId('capture-label'), 'Запись блока ' + (state.capture_block ?? 1));
+  updateText(byId('capture-time'), time(capture.value) + ' / ' + time(capture.max));
+
+  const analysis = byId('analysis-progress');
+  analysis.value = state.analysis_stage ?? 0;
+  byId('analysis-row').hidden = !state.busy || analysis.value === 0;
+  updateText(byId('analysis-label'), state.analysis_block
+    ? 'Отбор клипов · блок ' + state.analysis_block : 'Отбор клипов');
+  updateText(byId('analysis-step'), 'Шаг ' + analysis.value + ' из ' + analysis.max);
+  updateText(byId('clip-status'), state.clip_status ?? '');
+}
+
+async function follow(id) {
+  jobId = id;
+  sessionStorage.setItem('clipfinder-live', id);
+  const current = ++generation;
+  let shown = 0;
+  setActive(true);
+  showLiveProgress({});
+  byId('tools').hidden = false;
+  byId('make').disabled = true;
+  byId('stop').disabled = false;
+  resetClipCards();
+  captionUI.reset();
+  let failures = 0;
+  for (;;) {
+    let state;
+    try {
+      const response = await fetch('/api/jobs/' + id, {cache: 'no-store'});
+      if (response.status === 404) throw new Error('Предыдущая сессия завершилась. Подключись к эфиру снова.');
+      if (!response.ok) throw new Error('Не удалось получить состояние эфира.');
+      state = await response.json();
+      failures = 0;
+    } catch (error) {
+      if (current !== generation) return;
+      if (!error.message.startsWith('Предыдущая') && ++failures < 4) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        continue;
+      }
+      sessionStorage.removeItem('clipfinder-live');
+      byId('tools').hidden = true;
+      setActive(false);
+      report(error);
+      return;
+    }
+    if (current !== generation) return;
+    const active = ['connecting', 'running', 'stopping'].includes(state.state);
+    statusLine.classList.toggle('error', state.state === 'error');
+    updateText(statusLine, state.status);
+    showLiveProgress(state);
+    const canSearch = state.state === 'running' && !state.busy && state.buffer >= (state.min_buffer || 15);
+    byId('make').disabled = !canSearch;
+    byId('more').hidden = !active || !state.clips.length;
+    byId('more').disabled = !canSearch;
+    byId('stop').disabled = !active || state.state === 'stopping';
+    for (; shown < state.clips.length; shown++) addClip(id, state.clips[shown], shown + 1);
+    captionUI.sync(id, state);
+    if (!active) {
+      byId('tools').hidden = true;
+      setActive(false);
+      if (!state.caption_batch?.busy) return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1200));
+  }
+}
+
+async function start() {
+  if (!await ready || starting) return;
+  const url = byId('url').value.trim();
+  if (!url) {
+    report(new Error('Вставь ссылку на прямой эфир.'));
+    byId('url').focus();
+    return;
+  }
+  starting = true;
+  setActive(true);
+  statusLine.classList.remove('error');
+  statusLine.textContent = 'Открываем эфир…';
+  try {
+    const options = {url, ...duration.options(), ...clipReviewOptions(),
+      mode: byId('mode').value, layout: byId('layout').value, camera_position: byId('camera-position').value};
+    const fileInput = byId('youtube-session');
+    const session = fileInput.files[0];
+    if (session) {
+      const {hostname} = new URL(url);
+      if (!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(hostname)) {
+        throw new Error('Файл сессии можно использовать только для эфира YouTube.');
+      }
+      if (!session.size || session.size > 64 * 1024) {
+        throw new Error('Выбери файл cookies.txt размером до 64 КБ.');
+      }
+      const response = await fetch('/api/version', {cache: 'no-store'});
+      if (!response.ok || !(await response.json()).youtube_session) {
+        throw new Error('Эта версия сервера не поддерживает сессию YouTube. Открой обновлённый ClipFinder.');
+      }
+      fileInput.value = '';
+    }
+    const data = await post('/api/live', options, session);
+    void follow(data.id);
+  } catch (error) {
+    setActive(false);
+    report(error);
+  } finally {
+    starting = false;
+  }
+}
+
+async function control(action, button) {
+  button.disabled = true;
+  try {
+    await post('/api/live/' + jobId + '/' + action);
+  } catch (error) {
+    byId('clip-status').textContent = error.message;
+    button.disabled = false;
+  }
+}
+
+form.addEventListener('submit', event => { event.preventDefault(); start(); });
+byId('more').addEventListener('click', () => control('more', byId('more')));
+byId('make').addEventListener('click', () => control('clip', byId('make')));
+byId('stop').addEventListener('click', () => control('stop', byId('stop')));
+fetch('/api/live', {cache: 'no-store'})
+  .then(response => response.json())
+  .then(data => {
+    const previous = data.id || sessionStorage.getItem('clipfinder-live');
+    if (previous && !starting && !jobId) void follow(previous);
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipFinder</title>
+<script>
+if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipFinder');
+</script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <a class="brand" href="/ClipFinder"><span class="mark" aria-hidden="true">▶</span> ClipFinder</a>
+    <nav class="page-nav" aria-label="Разделы ClipFinder">
+      <a class="nav-link" href="/ClipFinder" aria-current="page">Нарезка записи</a>
+      <a class="nav-link" href="/ClipFinder/live">Прямой эфир</a>
+      <a class="nav-link" href="/ClipFinder/studio">Студия футажей</a>
+    </nav>
+  </div>
+  <header>
+    <h1>Нарезки из стримов</h1>
+    <p>Найди истории, шутки и игровые моменты. Скачай выбранные клипы в 9:16.</p>
+  </header>
+  <form id="form">
+    <div class="form-grid">
+    <div class="source-panel">
+    <label for="url">Ссылка на запись</label>
+    <input id="url" type="url" inputmode="url" placeholder="https://www.twitch.tv/videos/… или https://youtu.be/…" aria-describedby="hint">
+    <p class="hint" id="hint">YouTube и завершённые записи Twitch, до 6 часов.</p>
+    <div class="file-source">
+      <button type="button" id="choose-file">Выбрать видеофайл</button>
+      <input type="file" id="file" accept="video/*,.mp4,.mov,.mkv,.webm,.avi,.m4v,.ts" hidden>
+      <p id="file-name" role="status">Или загрузи файл с компьютера.</p>
+      <button type="button" id="clear-file" hidden>Убрать файл</button>
+    </div>
+    </div>
+    <div class="form-options">
+    <label class="search-mode">Режим поиска<select id="mode">
+      <option value="semantic">По смыслу речи</option>
+      <option value="fast">Быстро · звук и кадр</option>
+    </select></label>
+    <p class="hint" id="mode-hint">Запись проверяется блоками по 5 минут. При первом запуске скачиваются модели.</p>
+    <div class="settings">
+      <label>Длительность<select id="length" aria-describedby="length-hint"><option value="auto" selected>Авто</option><option value="15">15 секунд</option><option value="20">20 секунд</option><option value="25">25 секунд</option><option value="30">30 секунд</option><option value="custom">Указать своё время</option></select></label>
+      <label>Клипов за подборку<select id="count"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></label>
+      <label>Кадрирование<select id="layout"><option value="stack" selected>Вебка сверху · экран снизу</option><option value="fit">Весь кадр + фон</option><option value="fill">Обрезка по центру</option></select></label>
+    </div>
+    <label class="search-mode" id="camera-setting">Вебкамера<select id="camera-position" aria-describedby="camera-hint">
+      <option value="auto" selected>Найти автоматически</option>
+      <option value="top-left">Сверху слева</option><option value="top-right">Сверху справа</option>
+      <option value="bottom-left">Снизу слева</option><option value="bottom-right">Снизу справа</option>
+    </select></label>
+    <p class="hint" id="camera-hint">Укажи угол, если вебка в исходнике не находится автоматически.</p>
+    <label id="custom-length-setting" class="search-mode" hidden>Длительность в секундах
+      <input id="custom-length" type="number" inputmode="numeric" min="1" max="120" step="1" disabled>
+    </label>
+    <p class="hint" id="length-hint">Авто выбирает границы момента. Максимум — 2 минуты.</p>
+    <fieldset class="review-settings">
+      <legend>Оценка и фильтры</legend>
+      <label class="review-score">Минимальная оценка из 100
+        <input id="min-score" type="number" min="0" max="100" step="1" value="50" required>
+      </label>
+      <label><input id="exclude-profanity" type="checkbox"> Пропускать клипы с матом</label>
+      <label><input id="exclude-adult" type="checkbox"> Пропускать клипы с признаками 18+</label>
+    </fieldset>
+    </div>
+    </div>
+    <p id="version-note" class="hint" role="status" hidden></p>
+    <div class="actions form-actions">
+      <button class="primary" type="submit">Найти моменты</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </form>
+  <section id="results" hidden aria-labelledby="results-title">
+    <div class="results-heading"><h2 id="results-title">Готовые клипы</h2><span id="results-count" class="result-count"></span></div>
+    <div class="caption-tools">
+      <details id="caption-picker">
+        <summary>Выбрать клипы</summary>
+        <div id="caption-choices"></div>
+      </details>
+      <label>Стиль субтитров
+        <select id="caption-style">
+          <option value="classic">Белые с обводкой</option>
+          <option value="highlight">Подсветка слова</option>
+          <option value="box">Текст на тёмной плашке</option>
+        </select>
+      </label>
+      <div id="caption-preview" class="caption-preview" data-style="classic" aria-label="Пример стиля"><span>текст <em>субтитров</em></span></div>
+      <button id="caption-generate" type="button" disabled>Сделать субтитры</button>
+      <p class="hint" id="caption-status" role="status">Отметь один или несколько клипов.</p>
+    </div>
+    <div id="clips"></div>
+    <button type="button" id="more" hidden>Создать ещё</button>
+  </section>
+</main>
+<script src="/editor.js"></script>
+<script src="/clip-card.js"></script>
+<script>
+const byId = id => document.getElementById(id);
+const form = byId('form');
+const duration = clipDuration(byId('length'), byId('custom-length'), byId('custom-length-setting'), byId('length-hint'));
+const ready = currentClipFinder(byId('version-note'), '/ClipFinder');
+const captionUI = wireCaptions(ready);
+byId('layout').addEventListener('change', event => {
+  const stacked = event.target.value === 'stack';
+  byId('camera-setting').hidden = !stacked;
+  byId('camera-hint').hidden = !stacked;
+});
+const statusLine = byId('status');
+const controls = [...form.querySelectorAll('button, input, select')];
+const urlInput = byId('url');
+const fileInput = byId('file');
+const clearFile = byId('clear-file');
+const moreButton = byId('more');
+let jobId = null;
+let shown = 0;
+let working = false;
+const recordingKey = 'clipfinder-recording';
+
+function setBusy(busy) {
+  working = busy;
+  [...controls, moreButton].forEach(control => control.disabled = busy);
+  form.querySelector('.form-grid').setAttribute('aria-busy', String(busy));
+  duration.setBusy(busy);
+}
+
+function report(error) {
+  statusLine.textContent = error.message;
+  statusLine.classList.add('error');
+}
+
+async function follow({restoring = false} = {}) {
+  for (;;) {
+    const response = await fetch('/api/jobs/' + jobId, {cache:'no-store'});
+    if (restoring && response.status === 404) {
+      sessionStorage.removeItem(recordingKey);
+      jobId = null;
+      return;
+    }
+    if (!response.ok) throw new Error('Состояние задания недоступно.');
+    const job = await response.json();
+    statusLine.textContent = job.status;
+    for (; shown < job.clips.length; shown++) addClip(jobId, job.clips[shown], shown + 1);
+    captionUI.sync(jobId, job);
+    moreButton.hidden = !job.has_more;
+    if (job.state === 'error') throw new Error(job.status);
+    if (job.state === 'done' && !job.caption_batch?.busy) return;
+    await new Promise(resolve => setTimeout(resolve, 1250));
+  }
+}
+
+async function start(source) {
+  if (!await ready || working) return;
+  const file = fileInput.files[0];
+  const options = {source, url: urlInput.value.trim(), ...duration.options(), ...clipReviewOptions(),
+    count: Number(byId('count').value), layout: byId('layout').value, camera_position: byId('camera-position').value, mode: byId('mode').value};
+  statusLine.classList.remove('error');
+  if (source === 'url' && !options.url) {
+    statusLine.textContent = 'Вставь ссылку на запись или выбери файл.';
+    urlInput.focus();
+    return;
+  }
+  if (source === 'file' && (file.size === 0 || file.size > 4 * 1024 ** 3)) {
+    report(new Error(file.size === 0 ? 'Выбранный файл пуст.' : 'Размер файла превышает 4 ГБ.'));
+    return;
+  }
+  setBusy(true);
+  shown = 0;
+  moreButton.hidden = true;
+  resetClipCards();
+  captionUI.reset();
+  statusLine.textContent = source === 'file' ? 'Передаём файл…' : 'Запускаем обработку…';
+  try {
+    const response = await fetch('/api/jobs', {
+      method:'POST',
+      headers:{'X-ClipFinder':'1','X-Clip-Options':clipOptionsHeader(options)},
+      body:source === 'file' ? file : ''
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    jobId = data.id;
+    sessionStorage.setItem(recordingKey, jobId);
+    await follow();
+  } catch (error) {
+    report(error);
+  } finally {
+    setBusy(false);
+  }
+}
+
+moreButton.addEventListener('click', async () => {
+  if (working) return;
+  setBusy(true);
+  statusLine.classList.remove('error');
+  try {
+    const response = await fetch('/api/jobs/' + jobId + '/more', {
+      method:'POST', headers:{'X-ClipFinder':'1'}, body:''
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+    await follow();
+  } catch (error) {
+    report(error);
+  } finally {
+    setBusy(false);
+  }
+});
+
+function showFileSelection() {
+  const file = fileInput.files[0];
+  byId('file-name').textContent = file ? file.name : 'Или загрузи файл с компьютера.';
+  clearFile.hidden = !file;
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  start(fileInput.files.length ? 'file' : 'url');
+});
+byId('choose-file').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) urlInput.value = '';
+  showFileSelection();
+});
+clearFile.addEventListener('click', () => {
+  fileInput.value = '';
+  showFileSelection();
+  byId('choose-file').focus();
+});
+urlInput.addEventListener('input', () => {
+  if (!urlInput.value.trim() || !fileInput.files.length) return;
+  fileInput.value = '';
+  showFileSelection();
+});
+byId('mode').addEventListener('change', event => {
+  byId('mode-hint').textContent = event.target.value === 'semantic'
+    ? 'Запись проверяется блоками по 5 минут. При первом запуске скачиваются модели.'
+    : 'Больше веса событиям в кадре и звуку. Подходит для геймплея без речи.';
+});
+
+async function restoreRecording() {
+  const previous = sessionStorage.getItem(recordingKey);
+  if (!previous || !await ready || working) return;
+  setBusy(true);
+  jobId = previous;
+  try {
+    await follow({restoring:true});
+  } catch (error) {
+    report(error);
+  } finally {
+    setBusy(false);
+  }
+}
+void restoreRecording();
+</script>
+</body>
+</html>

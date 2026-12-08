@@ -1,0 +1,5 @@
+imageio-ffmpeg==0.8.2
+yt-dlp[default]==2026.11.23
+faster-whisper==1.2.1
+onnxruntime==1.23.2
+streamlink==8.6.3
