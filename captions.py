@@ -2,6 +2,8 @@
 
 import json
 import math
+import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -165,10 +167,12 @@ def prepare_subtitle_filter(work, words, style, placement=None):
     subtitle.write_text(ass_document(words, style, placement), encoding="utf-8")
     filters = "ass=clip.ass"
     font = FONT_DIRECTORY / "Arial Bold.ttf"
+    if os.name == "nt":
+        font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "arialbd.ttf"
     if font.is_file():
         fonts = Path(work) / "fonts"
         fonts.mkdir()
-        (fonts / font.name).symlink_to(font)
+        shutil.copyfile(font, fonts / font.name)
         filters += ":fontsdir=fonts"
     return filters
 

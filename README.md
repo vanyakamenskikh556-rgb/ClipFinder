@@ -6,6 +6,26 @@ ClipFinder подбирает моменты из прямых эфиров и �
 - Редактор с отдельным масштабом вебкамеры и экрана, автонаведением и субтитрами.
 - Ball Escape Studio для создания анимированных футажей.
 
+## Windows x64
+
+Готовая сборка содержит `ClipFinder.exe` и папку зависимостей `_internal`.
+Распакуй архив целиком, затем открой `ClipFinder.exe`. Он запустит локальный
+сервер и откроет ClipFinder в браузере. Для обработки на ПК запускай один экземпляр.
+При первом анализе клипов скачиваются модели. Для загрузки записей и эфиров нужен интернет.
+
+Для запуска из исходников установи Python 3.12 x64 и открой `Start-Windows.cmd`.
+Для некоторых ссылок YouTube при запуске из исходников требуется Node.js.
+
+Сборка доступна во вкладке [Actions](https://github.com/vanyakamenskikh556-rgb/ClipFinder/actions/workflows/windows.yml)
+под именем `ClipFinder-Windows-x64` после успешного прогона. Для локальной
+сборки на Windows установи Python 3.12 x64 и запусти из папки проекта:
+
+```bat
+py -3.12 -m pip install -r requirements.txt pyinstaller==6.22.0
+py -3.12 build_windows.py
+py -3.12 windows_smoke.py dist/ClipFinder/ClipFinder.exe
+```
+
 ## Запуск на macOS
 
 1. Скачай проект через **Code → Download ZIP** и распакуй его.

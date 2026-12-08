@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import uuid
+import webbrowser
 from collections import deque
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -28,6 +29,7 @@ from highlights import (
     ANALYSIS_SECONDS, MAX_CLIP_SECONDS, Highlight, SpeechUnavailable, activity_at, analysis_blocks, find_highlights,
 )
 from live import MAX_YOUTUBE_SESSION_BYTES, LiveSession, live_url, youtube_session_file
+from runtime import media_binary, node_command, tool_command
 from stacked import CAMERA_POSITIONS, LAYOUTS, find_camera_crop, stacked_composition
 from visual import VisualUnavailable, shows_action
 
@@ -36,8 +38,7 @@ SCRATCH = tempfile.TemporaryDirectory(prefix="clipfinder-")
 CACHE = Path(SCRATCH.name)
 BIN = CACHE / "bin"
 BIN.mkdir()
-FFMPEG = BIN / "ffmpeg"
-FFMPEG.symlink_to(imageio_ffmpeg.get_ffmpeg_exe())
+FFMPEG = media_binary(imageio_ffmpeg.get_ffmpeg_exe(), BIN)
 PORT = 8811
 APP_PATH = "/ClipFinder"
 API_VERSION = 17
@@ -90,7 +91,7 @@ def download(url, folder):
     if urlsplit(url).hostname in {"twitch.tv", "www.twitch.tv", "m.twitch.tv"}:
         format_selector = f"b[height<=720][filesize_approx<={MAX_BYTES}]/b[height<=480][filesize_approx<=?{MAX_BYTES}]"
     cmd = [
-        sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+        *tool_command("yt_dlp"), "--ignore-config", "--no-playlist",
         "--no-progress", "--socket-timeout", "20", "--retries", "2",
         "--cache-dir", str(CACHE / "yt-dlp"),
         "--ffmpeg-location", str(BIN), "--max-filesize", str(MAX_BYTES),
@@ -98,10 +99,10 @@ def download(url, folder):
         "-f", format_selector, "--merge-output-format", "mp4",
         "--print", "after_move:filepath", "-o", str(folder / "source.%(ext)s"),
     ]
-    node = os.environ.get("CLIP_NODE") or shutil.which("node")
+    node = node_command()
     if node:
         cmd.extend(["--js-runtimes", f"node:{node}"])
-    result = subprocess.run(cmd + ["--", url], capture_output=True, text=True, timeout=3600)
+    result = subprocess.run(cmd + ["--", url], capture_output=True, encoding="utf-8", errors="replace", timeout=3600)
     lines = result.stdout.strip().splitlines()
     path = Path(lines[-1]) if lines else None
     if result.returncode or not path or path.parent != folder or not path.is_file():
@@ -1023,14 +1024,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(CACHE / job_id / name, url.query == "download=1")
         return self.json(job)
 
-if __name__ == "__main__":
+def main(open_browser=False):
     port = int(os.environ.get("CLIP_PORT", str(PORT)))
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         url = f"http://localhost:{port}{APP_PATH}"
         print(f"ClipFinder: {url}", flush=True)
-        if "--open" in sys.argv and sys.platform == "darwin":
-            subprocess.Popen(["open", url])
+        if open_browser:
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", url])
+            else:
+                webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
+
+if __name__ == "__main__":
+    main("--open" in sys.argv)

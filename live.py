@@ -4,10 +4,8 @@ import csv
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -15,6 +13,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from highlights import ANALYSIS_SECONDS, BOUNDARY_CONTEXT
+from live_relay import LiveRelay
+from runtime import node_command, tool_command
 
 BUFFER_SECONDS = ANALYSIS_SECONDS + BOUNDARY_CONTEXT + 16
 MAX_YOUTUBE_SESSION_BYTES = 64 * 1024
@@ -66,13 +66,13 @@ def live_url(value):
 
 def resolve_live(url, youtube_session=None):
     cmd = [
-        sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+        *tool_command("yt_dlp"), "--ignore-config", "--no-playlist",
         "--skip-download", "--socket-timeout", "10", "--extractor-retries", "0",
         "--match-filter", "is_live",
         "-f", "b[protocol^=m3u8][height<=720]/bv[protocol^=m3u8][height<=720]+ba[protocol^=m3u8]/b[protocol^=m3u8]",
         "--dump-single-json",
     ]
-    node = os.environ.get("CLIP_NODE") or shutil.which("node")
+    node = node_command()
     if node:
         cmd.extend(["--js-runtimes", "node:" + node])
     if youtube_session:
@@ -85,10 +85,10 @@ def resolve_live(url, youtube_session=None):
                 file.write(youtube_session)
             result = subprocess.run(
                 cmd + ["--cookies", str(cookie_file), "--", url],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, encoding="utf-8", errors="replace", timeout=30,
             )
     else:
-        result = subprocess.run(cmd + ["--", url], capture_output=True, text=True, timeout=30)
+        result = subprocess.run(cmd + ["--", url], capture_output=True, encoding="utf-8", errors="replace", timeout=30)
     if result.returncode or not result.stdout.strip():
         if "sign in to confirm your age" in result.stderr.casefold():
             if youtube_session:
@@ -110,7 +110,10 @@ def resolve_live(url, youtube_session=None):
 
 def stop_process(process):
     if process and process.poll() is None:
-        process.send_signal(signal.SIGINT)
+        if os.name == "nt":
+            process.terminate()
+        else:
+            process.send_signal(signal.SIGINT)
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -130,6 +133,7 @@ class LiveSession:
         self.finished = threading.Event()
         self.lock = threading.Lock()
         self.worker = None
+        self.relays = []
         self.pending = None
         self.rendering = False
         self.buffer_seconds = 0
@@ -169,17 +173,22 @@ class LiveSession:
         if self.stop_requested.is_set():
             return []
         inputs = []
-        helper = Path(__file__).with_name("live_ingest.py")
         for index, (url, headers) in enumerate(streams):
             public_headers = {key: value for key, value in headers.items()
                               if key.lower() in ("user-agent", "origin", "referer")}
-            producer = subprocess.Popen([sys.executable, "-B", str(helper)], cwd=self.folder,
+            producer = subprocess.Popen(tool_command("live_ingest"), cwd=self.folder,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
             producers.append(producer)
             with producer.stdin:
                 options = dict(url=url, headers=public_headers, packed_audio=index == 1)
                 producer.stdin.write(json.dumps(options).encode())
-            inputs.extend(["-thread_queue_size", "256", "-i", f"pipe:{producer.stdout.fileno()}"])
+            if os.name == "nt":
+                relay = LiveRelay(producer.stdout)
+                self.relays.append(relay)
+                source = relay.url
+            else:
+                source = f"pipe:{producer.stdout.fileno()}"
+            inputs.extend(["-thread_queue_size", "256", "-i", source])
         audio = "1:a:0" if len(streams) > 1 else "0:a:0?"
         return [*inputs, "-map", "0:v:0", "-map", audio, "-c", "copy"]
 
@@ -350,11 +359,13 @@ class LiveSession:
                     inputs = self.input_args(producers, log)
                     if not self.stop_requested.is_set():
                         pipes = tuple(producer.stdout.fileno() for producer in producers)
+                        inherited = {"pass_fds": pipes} if os.name != "nt" else {}
                         recorder = subprocess.Popen(self.capture_command(inputs), cwd=self.folder,
-                                                    stdout=subprocess.DEVNULL, stderr=log, pass_fds=pipes)
+                                                    stdout=subprocess.DEVNULL, stderr=log, **inherited)
                 finally:
-                    for producer in producers:
-                        producer.stdout.close()
+                    if os.name != "nt":
+                        for producer in producers:
+                            producer.stdout.close()
             if recorder:
                 self.publish(state="running", status="Подключились. Заполняем буфер…")
                 status = self.poll(recorder)
@@ -364,7 +375,18 @@ class LiveSession:
         finally:
             for producer in producers:
                 stop_process(producer)
+            if recorder and self.relays and recorder.poll() is None:
+                # The media workers close the relays, giving FFmpeg time to flush the last segment.
+                try:
+                    recorder.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    pass
             stop_process(recorder)
+            for relay in self.relays:
+                relay.close()
+            for producer in producers:
+                if not producer.stdout.closed:
+                    producer.stdout.close()
             self.stop_requested.set()
             if self.worker and self.worker.is_alive():
                 self.publish(state="stopping", status="Захват завершён. Сохраняем текущий клип…")

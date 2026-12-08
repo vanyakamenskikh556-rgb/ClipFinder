@@ -9,6 +9,7 @@ from heapq import nlargest
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from runtime import default_model_cache
 
 POSITIVE = (
     ("Неожиданный финал", "Короткая смешная история с завязкой и неожиданной концовкой. Ожидание оборачивается абсурдным результатом."),
@@ -109,7 +110,7 @@ def analysis_blocks(duration):
         yield max(0, start - BOUNDARY_CONTEXT), min(duration, start + ANALYSIS_SECONDS + BOUNDARY_CONTEXT)
 
 def model_files(name):
-    cache = Path(os.environ.get("CLIP_MODEL_CACHE", Path(__file__).parent / ".models"))
+    cache = Path(os.environ.get("CLIP_MODEL_CACHE") or default_model_cache())
     directory = cache / name
     repo, revision, files = MODEL_FILES[name]
     for name in files:
