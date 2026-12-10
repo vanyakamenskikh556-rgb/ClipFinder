@@ -2,21 +2,26 @@
 
 import csv
 import json
+import math
 import os
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from highlights import ANALYSIS_SECONDS, BOUNDARY_CONTEXT
+from highlights import BOUNDARY_CONTEXT
 from live_relay import LiveRelay
 from runtime import node_command, tool_command
+from twitch_chat import LiveChat, chat_peaks
 
-BUFFER_SECONDS = ANALYSIS_SECONDS + BOUNDARY_CONTEXT + 16
+LIVE_BLOCK_SECONDS = 180
+BUFFER_SECONDS = LIVE_BLOCK_SECONDS + BOUNDARY_CONTEXT + 16
 MAX_YOUTUBE_SESSION_BYTES = 64 * 1024
 
 
@@ -121,7 +126,7 @@ def stop_process(process):
             process.wait()
 
 class LiveSession:
-    def __init__(self, folder, ffmpeg, demo_audio, options, publish, make_clip, youtube_session=None):
+    def __init__(self, folder, ffmpeg, demo_audio, options, publish, make_clip, youtube_session=None, twitch_token=None):
         self.folder = folder
         self.ffmpeg = ffmpeg
         self.demo_audio = demo_audio
@@ -131,6 +136,10 @@ class LiveSession:
         self.youtube_session = youtube_session
         self.stop_requested = threading.Event()
         self.finished = threading.Event()
+        channel = urlsplit(options.get("url", "")).path.strip("/")
+        self.chat = LiveChat(channel.lower(), twitch_token, self.stop_requested, publish) if twitch_token else None
+        self.chat_thread = None
+        self.chat_fallback_origin = None
         self.lock = threading.Lock()
         self.worker = None
         self.relays = []
@@ -139,8 +148,14 @@ class LiveSession:
         self.buffer_seconds = 0
         self.min_buffer = max(15, options.get("custom_seconds", 15))
         self.clips = []
-        self.next_block = ANALYSIS_SECONDS
+        self.next_block = LIVE_BLOCK_SECONDS
         self.number = 0
+        self.segment_rows = deque()
+        self.csv_position = 0
+        self.previous_segment_end = None
+        self.segment_discontinuity = 0.0
+        self.snapshot_floor = None
+        self.auto_retry_at = 0.0
 
     def queue_clip(self, action):
         with self.lock:
@@ -181,6 +196,7 @@ class LiveSession:
             producers.append(producer)
             with producer.stdin:
                 options = dict(url=url, headers=public_headers, packed_audio=index == 1)
+                options["chat_clock"] = bool(self.chat and index == 0)
                 producer.stdin.write(json.dumps(options).encode())
             if os.name == "nt":
                 relay = LiveRelay(producer.stdout)
@@ -196,26 +212,40 @@ class LiveSession:
         listing = self.folder / "segments.csv"
         if not listing.is_file():
             return []
-        rows = []
-        for row in csv.reader(listing.read_text().splitlines()):
-            if len(row) != 3 or not re.fullmatch(r"part-\d{8}\.ts", row[0]):
-                continue
-            try:
-                begin, end = map(float, row[1:])
-            except ValueError:
-                continue
-            rows.append((row[0], begin, end))
-        if not rows:
+        with listing.open("rb") as stream:
+            stream.seek(self.csv_position)
+            while line := stream.readline():
+                if not line.endswith(b"\n"):
+                    break
+                self.csv_position = stream.tell()
+                row = next(csv.reader([line.decode("ascii", errors="replace")]))
+                if len(row) != 3 or not re.fullmatch(r"part-\d{8}\.ts", row[0]):
+                    continue
+                try:
+                    begin, end = map(float, row[1:])
+                except ValueError:
+                    continue
+                if not (math.isfinite(begin) and math.isfinite(end) and end > begin):
+                    continue
+                # Normalize changes of timestamp base at ad breaks and reconnects.
+                previous = self.previous_segment_end
+                if previous is not None and abs(begin - previous) > 2:
+                    self.segment_discontinuity += begin - previous
+                offset = self.segment_discontinuity
+                self.segment_rows.append((row[0], begin - offset, end - offset))
+                self.previous_segment_end = end
+        if not self.segment_rows:
             return []
-        cutoff = rows[-1][2] - BUFFER_SECONDS
-        if self.options["auto"]:
-            cutoff = min(cutoff, self.next_block - ANALYSIS_SECONDS - BOUNDARY_CONTEXT)
-        kept = [row for row in rows if row[2] > cutoff and (self.folder / row[0]).is_file()]
-        if kept:
-            for path in self.folder.glob("part-*.ts"):
-                if path.name < kept[0][0]:
-                    path.unlink(missing_ok=True)
-        return kept
+        cutoff = self.segment_rows[-1][2] - BUFFER_SECONDS
+        with self.lock:
+            if self.options["auto"]:
+                cutoff = min(cutoff, self.next_block - LIVE_BLOCK_SECONDS - BOUNDARY_CONTEXT)
+            if self.snapshot_floor is not None:
+                cutoff = min(cutoff, self.snapshot_floor)
+        while self.segment_rows and self.segment_rows[0][2] <= cutoff:
+            name, _, _ = self.segment_rows.popleft()
+            (self.folder / name).unlink(missing_ok=True)
+        return list(self.segment_rows)
 
     def snapshot(self, segments, window, index):
         cutoff = segments[-1][2] - window - 1
@@ -223,12 +253,16 @@ class LiveSession:
         listing = self.folder / "snapshot.txt"
         listing.write_text("".join(f"file '{name}'\n" for name, _, _ in chosen))
         target = self.folder / f"snapshot-{index}.ts"
-        subprocess.run(
-            [str(self.ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-             "-f", "concat", "-safe", "1", "-i", listing.name, "-map", "0:v:0",
-             "-map", "0:a:0?", "-c", "copy", target.name],
-            cwd=self.folder, capture_output=True, timeout=20, check=True,
-        )
+        try:
+            subprocess.run(
+                [str(self.ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                 "-f", "concat", "-safe", "1", "-i", listing.name, "-map", "0:v:0",
+                 "-map", "0:a:0?", "-c", "copy", target.name],
+                cwd=self.folder, capture_output=True, timeout=120, check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            target.unlink(missing_ok=True)
+            raise
         return target, chosen[0][1]
 
     def render_snapshot(self, snapshot, offset, number, block=None):
@@ -249,11 +283,21 @@ class LiveSession:
             def stage(number):
                 self.publish(analysis_stage=number)
 
+            peaks = []
+            if self.chat:
+                try:
+                    origin = float((self.folder / "chat-clock").read_text())
+                except (ValueError, OSError):
+                    origin = self.chat_fallback_origin
+                if origin is not None:
+                    peaks = chat_peaks((timestamp - origin - offset, user, reaction)
+                                       for timestamp, user, reaction in self.chat.snapshot()
+                                       if -120 <= timestamp - origin - offset <= BUFFER_SECONDS + 25)
             result = self.make_clip(snapshot, target, dict(self.options, progress=progress,
-                                                           progress_stage=stage), excluded)
+                                                           progress_stage=stage, chat_peaks=peaks), excluded)
             if result is None:
                 if not last_status:
-                    progress("Нет новых клипов, прошедших оценку и фильтры.")
+                    progress("Нет новых клипов, прошедших оценку и проверку кадра.")
                 return
             start, length, reason, quote, end, camera_fallback, *geometry = result
             with self.lock:
@@ -276,60 +320,77 @@ class LiveSession:
                 self.rendering = False
                 self.publish(busy=False, analysis_stage=0)
 
+    def prepare_snapshot(self, segments, window, number, block):
+        try:
+            path, offset = self.snapshot(segments, window, number)
+        except (subprocess.SubprocessError, OSError) as error:
+            print(f"Live snapshot {number} failed: {error}", file=sys.stderr, flush=True)
+            with self.lock:
+                self.snapshot_floor = None
+                self.rendering = False
+                self.auto_retry_at = time.monotonic() + 5
+                self.publish(busy=False, analysis_stage=0, clip_status="Не удалось собрать блок. Повторяем автопоиск при доступном эфире.")
+            return False
+        with self.lock:
+            self.snapshot_floor = None
+            if block is not None:
+                self.next_block += LIVE_BLOCK_SECONDS
+        self.render_snapshot(path, offset, number, block)
+        return True
+
     def start_snapshot(self, segments, window, block=None, *, inline=False):
         self.number += 1
-        self.publish(busy=True, analysis_stage=1, analysis_block=block,
-                     clip_status="Подготавливаем видео для анализа…")
-        try:
-            path, offset = self.snapshot(segments, window, self.number)
-        except (subprocess.SubprocessError, OSError):
-            with self.lock:
-                self.rendering = False
-                self.publish(busy=False, analysis_stage=0, clip_status="Участок недоступен. Попробуй ещё раз.")
-            return False
-        args = path, offset, self.number, block
+        with self.lock:
+            self.snapshot_floor = segments[-1][2] - window - 1
+            self.rendering = True
+            self.publish(busy=True, analysis_stage=1, analysis_block=block,
+                         clip_status="Подготавливаем видео для анализа…")
+        args = segments, window, self.number, block
         if inline:
-            self.render_snapshot(*args)
-        else:
-            self.worker = threading.Thread(target=self.render_snapshot, args=args, daemon=True)
-            self.worker.start()
+            return self.prepare_snapshot(*args)
+        self.worker = threading.Thread(target=self.prepare_snapshot, args=args, daemon=True)
+        self.worker.start()
         return True
 
     def poll(self, recorder):
         last_progress = time.monotonic()
         last_end = 0.0
         while not self.stop_requested.is_set():
+            segments = self.segments()
             if recorder.poll() is not None:
-                if last_end <= 0 or recorder.returncode:
+                if not segments or recorder.returncode:
                     raise ValueError("Поток остановился. Проверь соединение и подключись снова.")
                 return "Эфир завершён. Готовые клипы можно скачать."
-            segments = self.segments()
             if segments:
                 end = segments[-1][2]
                 if end > last_end:
                     last_progress, last_end = time.monotonic(), end
+                    if self.chat and self.chat_fallback_origin is None:
+                        # Without HLS program dates, estimate the usual live-edge delay.
+                        self.chat_fallback_origin = time.time() - end - 10
+            if time.monotonic() - last_progress > 50:
+                raise ValueError("Эфир перестал отдавать новые кадры. Проверь трансляцию и подключись снова.")
+            if segments:
                 request = None
                 with self.lock:
                     self.buffer_seconds = int(min(BUFFER_SECONDS, end - segments[0][1]))
+                    boundary = self.next_block
                     if not self.rendering:
                         request, self.pending = self.pending, None
-                        if request is None and self.options["auto"] and end >= self.next_block:
+                        if (request is None and self.options["auto"] and end >= boundary
+                                and time.monotonic() >= self.auto_retry_at):
                             request = "auto"
                         self.rendering = request is not None
-                    block_seconds = int(min(ANALYSIS_SECONDS, max(0, end - self.next_block + ANALYSIS_SECONDS)))
+                    complete = int(end // LIVE_BLOCK_SECONDS)
                     self.publish(buffer=self.buffer_seconds, status="Эфир идёт.",
-                                 capture_block=self.next_block // ANALYSIS_SECONDS,
-                                 capture_seconds=block_seconds)
+                                 capture_block=complete + 1,
+                                 capture_seconds=int(end - complete * LIVE_BLOCK_SECONDS))
                 if request == "auto":
-                    boundary = self.next_block
                     block = [row for row in segments if row[1] < boundary]
-                    if self.start_snapshot(block, ANALYSIS_SECONDS + BOUNDARY_CONTEXT,
-                                           boundary // ANALYSIS_SECONDS):
-                        self.next_block += ANALYSIS_SECONDS
+                    self.start_snapshot(block, LIVE_BLOCK_SECONDS + BOUNDARY_CONTEXT,
+                                        boundary // LIVE_BLOCK_SECONDS)
                 elif request is not None:
-                    self.start_snapshot(segments, ANALYSIS_SECONDS)
-            if time.monotonic() - last_progress > 50:
-                raise ValueError("Эфир перестал отдавать новые кадры. Проверь трансляцию и подключись снова.")
+                    self.start_snapshot(segments, LIVE_BLOCK_SECONDS)
             self.stop_requested.wait(0.7)
         return "Захват остановлен. Готовые клипы можно скачать."
 
@@ -340,13 +401,12 @@ class LiveSession:
         if not segments:
             return
         end = segments[-1][2]
-        while end - (self.next_block - ANALYSIS_SECONDS) >= self.min_buffer:
+        while end - (self.next_block - LIVE_BLOCK_SECONDS) >= self.min_buffer:
             boundary = min(end, self.next_block)
             block = [row for row in segments if row[1] < boundary]
-            window = boundary - (self.next_block - ANALYSIS_SECONDS) + BOUNDARY_CONTEXT
-            if not self.start_snapshot(block, window, self.next_block // ANALYSIS_SECONDS, inline=True):
+            window = boundary - (self.next_block - LIVE_BLOCK_SECONDS) + BOUNDARY_CONTEXT
+            if not self.start_snapshot(block, window, self.next_block // LIVE_BLOCK_SECONDS, inline=True):
                 break
-            self.next_block += ANALYSIS_SECONDS
 
     def run(self):
         recorder = None
@@ -367,6 +427,9 @@ class LiveSession:
                         for producer in producers:
                             producer.stdout.close()
             if recorder:
+                if self.chat:
+                    self.chat_thread = threading.Thread(target=self.chat.run, daemon=True)
+                    self.chat_thread.start()
                 self.publish(state="running", status="Подключились. Заполняем буфер…")
                 status = self.poll(recorder)
         except (ValueError, OSError, subprocess.SubprocessError) as failure:
@@ -391,13 +454,15 @@ class LiveSession:
             if self.worker and self.worker.is_alive():
                 self.publish(state="stopping", status="Захват завершён. Сохраняем текущий клип…")
                 self.worker.join()
-            if recorder and not error:
+            if recorder:
                 self.publish(state="stopping", status="Проверяем оставшуюся часть эфира…")
                 try:
                     self.finish_blocks()
                 except (OSError, ValueError) as failure:
                     self.publish(clip_status=f"Последний блок недоступен: {failure}")
-            for pattern in ("part-*.ts", "snapshot-*", "snapshot.txt", "segments.csv"):
+            if self.chat_thread:
+                self.chat_thread.join(timeout=2)
+            for pattern in ("part-*.ts", "snapshot-*", "snapshot.txt", "segments.csv", "chat-clock*"):
                 for file in self.folder.glob(pattern):
                     file.unlink(missing_ok=True)
             self.finished.set()

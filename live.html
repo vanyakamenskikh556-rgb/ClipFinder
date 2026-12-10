@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Прямой эфир — ClipFinder</title>
 <script>
-if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipFinder/live');
+if (location.protocol === 'file:') location.replace('http://localhost:8830/ClipFinder/live');
 </script>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -28,7 +28,7 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
     <div class="source-panel">
     <label for="url">Ссылка на эфир</label>
     <input id="url" type="url" inputmode="url" placeholder="https://www.twitch.tv/канал или https://www.youtube.com/live/…" aria-describedby="hint">
-    <p class="hint" id="hint">Автопоиск проверяет эфир блоками по пять минут. Ручной поиск доступен раньше, когда в буфере появятся кадры.</p>
+    <p class="hint" id="hint">Автопоиск проверяет эфир блоками по три минуты. Ручной поиск доступен раньше, когда в буфере появятся кадры.</p>
     <details>
       <summary>Сессия YouTube</summary>
       <p class="hint">Войди на YouTube в браузере. Если эфир открывается в аккаунте, выбери экспортированный файл cookies.txt для youtube.com. ClipFinder использует его для одного подключения.</p>
@@ -36,6 +36,18 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
       <input id="youtube-session" type="file" accept=".txt,text/plain">
     </details>
     </div>
+    <details class="session-box" id="twitch-chat-settings">
+      <summary>Читать чат Twitch</summary>
+      <p class="hint">Нужен Client ID публичного приложения Twitch. ClipFinder запросит только чтение чата.</p>
+      <label>Client ID<input id="twitch-client" type="text" autocomplete="off" maxlength="80"></label>
+      <div class="actions">
+        <button id="twitch-begin" type="button">Получить код Twitch</button>
+        <a id="twitch-activate" hidden target="_blank" rel="noopener noreferrer">Открыть Twitch</a>
+        <button id="twitch-check" hidden type="button">Проверить подключение</button>
+        <button id="twitch-disconnect" hidden type="button">Отключить чат</button>
+      </div>
+      <p id="twitch-auth-status" class="hint" role="status"></p>
+    </details>
     <div class="form-options">
     <div class="settings">
       <label>Длительность клипа<select id="length"><option value="auto" selected>Авто</option><option value="15">15 секунд</option><option value="20">20 секунд</option><option value="25">25 секунд</option><option value="30">30 секунд</option><option value="custom">Указать своё время</option></select></label>
@@ -49,15 +61,13 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
     </select></label>
     <p class="hint" id="camera-hint">Укажи угол, если вебка в исходнике не находится автоматически.</p>
     <label id="custom-length-setting" class="search-mode" hidden>Длительность в секундах
-      <input id="custom-length" type="number" inputmode="numeric" min="1" max="120" step="1" disabled>
+      <input id="custom-length" type="number" inputmode="numeric" min="15" max="120" step="1" disabled>
     </label>
     <fieldset class="review-settings">
-      <legend>Оценка и фильтры</legend>
+      <legend>Оценка клипа</legend>
       <label class="review-score">Минимальная оценка из 100
         <input id="min-score" type="number" min="0" max="100" step="1" value="50" required>
       </label>
-      <label><input id="exclude-profanity" type="checkbox"> Пропускать клипы с матом</label>
-      <label><input id="exclude-adult" type="checkbox"> Пропускать клипы с признаками 18+</label>
     </fieldset>
     </div>
     </div>
@@ -66,6 +76,7 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
       <button class="primary" type="submit" id="connect">Подключиться к эфиру</button>
     </div>
     <p id="status" role="status" aria-live="polite"></p>
+    <p id="twitch-live-status" class="hint" aria-live="polite"></p>
     <div class="live-tools" id="tools" hidden>
       <div class="live-progress">
         <div id="capture-row" class="progress-row">
@@ -73,7 +84,7 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
             <label id="capture-label" for="capture-progress">Запись блока 1</label>
             <span id="capture-time">00:00 / 05:00</span>
           </div>
-          <progress id="capture-progress" max="300" value="0" aria-describedby="capture-time"></progress>
+          <progress id="capture-progress" max="180" value="0" aria-describedby="capture-time"></progress>
         </div>
         <div id="analysis-row" class="progress-row" hidden>
           <div class="progress-heading">
@@ -113,6 +124,7 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
     <button type="button" id="more" hidden>Создать ещё</button>
   </section>
 </main>
+<script src="/timeline.js"></script>
 <script src="/editor.js"></script>
 <script src="/clip-card.js"></script>
 <script>
@@ -130,9 +142,62 @@ const statusLine = byId('status');
 let jobId = null;
 let generation = 0;
 let starting = false;
+let twitchDevice = null;
+let twitchSession = null;
+let twitchAuthBusy = false;
+const twitchAuthStatus = byId('twitch-auth-status');
+
+ready.then(async ok => {
+  if (!ok) return;
+  try {
+    const response = await fetch('/api/version', {cache:'no-store'});
+    if (response.ok && !byId('twitch-client').value) {
+      byId('twitch-client').value = (await response.json()).twitch_client_id || '';
+    }
+  } catch {}
+});
+
+async function twitchAuth(action) {
+  if (twitchAuthBusy || starting || byId('connect').disabled || (action === 'check' && !twitchDevice)) return;
+  if (!await ready || twitchAuthBusy) return;
+  twitchAuthBusy = true;
+  try {
+    if (action === 'begin') {
+      twitchDevice = twitchSession = null;
+      byId('twitch-check').hidden = byId('twitch-activate').hidden = byId('twitch-disconnect').hidden = true;
+      twitchAuthStatus.textContent = 'Запрашиваем код Twitch…';
+      const data = await post('/api/twitch/device', {client:byId('twitch-client').value.trim()});
+      twitchDevice = data.id;
+      byId('twitch-activate').href = data.url;
+      byId('twitch-activate').hidden = byId('twitch-check').hidden = false;
+      twitchAuthStatus.textContent = 'Код ' + data.code + '. Подтверди его на Twitch, затем проверь подключение.';
+    } else {
+      const data = await post('/api/twitch/device/' + twitchDevice);
+      if (data.state === 'connected') {
+        twitchSession = twitchDevice;
+        byId('twitch-check').hidden = byId('twitch-activate').hidden = true;
+        byId('twitch-disconnect').hidden = false;
+        twitchAuthStatus.textContent = 'Чтение чата Twitch разрешено. Теперь подключись к эфиру.';
+      } else {
+        twitchAuthStatus.textContent = 'Ждём подтверждения на Twitch. Проверь подключение ещё раз после подтверждения.';
+      }
+    }
+  } catch (error) {
+    twitchAuthStatus.textContent = error.message;
+  } finally {
+    twitchAuthBusy = false;
+  }
+}
+byId('twitch-begin').addEventListener('click', () => twitchAuth('begin'));
+byId('twitch-check').addEventListener('click', () => twitchAuth('check'));
+byId('twitch-disconnect').addEventListener('click', () => {
+  twitchDevice = twitchSession = null;
+  byId('twitch-disconnect').hidden = true;
+  twitchAuthStatus.textContent = '';
+});
 
 function setActive(active) {
-  for (const id of ['url', 'youtube-session', 'length', 'mode', 'layout', 'camera-position', 'min-score', 'exclude-profanity', 'exclude-adult', 'connect']) {
+  for (const id of ['url', 'youtube-session', 'length', 'mode', 'layout', 'camera-position', 'min-score', 'connect', 'twitch-client', 'twitch-begin', 'twitch-check', 'twitch-disconnect']) {
     byId(id).disabled = active;
   }
   duration.setBusy(active);
@@ -154,7 +219,7 @@ function report(error) {
 
 function showLiveProgress(state) {
   const capture = byId('capture-progress');
-  capture.max = state.block_length ?? 300;
+  capture.max = state.block_length ?? 180;
   capture.value = state.capture_seconds ?? 0;
   byId('capture-row').hidden = state.state === 'stopping';
   updateText(byId('capture-label'), 'Запись блока ' + (state.capture_block ?? 1));
@@ -206,6 +271,7 @@ async function follow(id) {
     const active = ['connecting', 'running', 'stopping'].includes(state.state);
     statusLine.classList.toggle('error', state.state === 'error');
     updateText(statusLine, state.status);
+    updateText(byId('twitch-live-status'), [state.chat_status, state.chat_count ? 'Сообщений: ' + state.chat_count : ''].filter(Boolean).join(' '));
     showLiveProgress(state);
     const canSearch = state.state === 'running' && !state.busy && state.buffer >= (state.min_buffer || 15);
     byId('make').disabled = !canSearch;
@@ -238,6 +304,9 @@ async function start() {
   try {
     const options = {url, ...duration.options(), ...clipReviewOptions(),
       mode: byId('mode').value, layout: byId('layout').value, camera_position: byId('camera-position').value};
+    if (twitchSession && ['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(new URL(url).hostname)) {
+      options.twitch_chat = twitchSession;
+    }
     const fileInput = byId('youtube-session');
     const session = fileInput.files[0];
     if (session) {

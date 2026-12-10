@@ -29,9 +29,9 @@ def review_speech(text, *, audio_present):
     return profanity, explicit
 
 
-def review_clip(path, ffmpeg, duration, audio_present):
-    text = ""
-    if audio_present:
+def review_clip(path, ffmpeg, duration, audio_present, transcript=""):
+    text = transcript
+    if audio_present and not text:
         try:
             with tempfile.TemporaryDirectory(dir=path.parent) as folder:
                 wav = Path(folder) / "review.wav"
@@ -50,8 +50,3 @@ def review_clip(path, ffmpeg, duration, audio_present):
         if visual == "detected" or visual == "unknown":
             explicit = visual
     return {"profanity": profanity, "adult": explicit}
-
-
-def rejected(review, options):
-    return any(options.get(f"exclude_{key}") and value == "detected"
-               for key, value in review.items())

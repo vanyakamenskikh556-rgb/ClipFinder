@@ -2,9 +2,9 @@
 set -eu
 cd -- "${0:A:h}"
 
-port="${CLIP_PORT:-8811}"
+port="${CLIP_PORT:-8830}"
 url="http://localhost:$port/ClipFinder"
-if curl -fsS --max-time 2 "http://localhost:$port/api/version" | grep -Eq '"version"[[:space:]]*:[[:space:]]*17([[:space:]]*}|,)'; then
+if curl -fsS --max-time 2 "http://localhost:$port/api/version" | grep -Eq '"version"[[:space:]]*:[[:space:]]*24([[:space:]]*}|,)'; then
   open "$url"
   exit 0
 fi

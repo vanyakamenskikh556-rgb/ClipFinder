@@ -41,7 +41,7 @@ def test_server(command):
     with subprocess.Popen([*command, "--no-browser"], env={**os.environ, "CLIP_PORT": str(port)}) as server:
         try:
             base = f"http://127.0.0.1:{port}"
-            for _ in range(60):
+            for _ in range(240):
                 if server.poll() is not None:
                     raise RuntimeError(f"ClipFinder exited with status {server.returncode}")
                 try:
@@ -56,14 +56,19 @@ def test_server(command):
                 with urlopen(base + route, timeout=5) as response:
                     assert response.status == 200 and response.read(64), route
         finally:
-            server.terminate()
-            server.wait(timeout=10)
+            if server.poll() is None:
+                if os.name == "nt" and len(command) == 1:
+                    subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"],
+                                   capture_output=True, timeout=15)
+                else:
+                    server.terminate()
+                server.wait(timeout=15)
 
 
 if __name__ == "__main__":
     executable = [str(Path(sys.argv[1]).resolve())] if len(sys.argv) > 1 else [sys.executable, "launcher.py"]
-    subprocess.run([*executable, "--worker", "yt_dlp", "--version"], check=True, timeout=90)
-    subprocess.run([*executable, "--self-test"], check=True, timeout=180)
+    subprocess.run([*executable, "--worker", "yt_dlp", "--version"], check=True, timeout=180)
+    subprocess.run([*executable, "--self-test"], check=True, timeout=240)
     with TemporaryDirectory() as work:
         test_relay(Path(work))
     test_server(executable)

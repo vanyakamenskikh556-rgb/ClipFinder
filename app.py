@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from collections import deque
@@ -17,20 +18,25 @@ from contextlib import closing
 from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from typing import Callable
 
 import imageio_ffmpeg
 from captions import STYLES, caption_placement, render_captions, transcribe
-from content_review import rejected, review_clip
+from content_review import review_clip
 from editor import edit_segments, fit_content_box, footage_credits, render_edit
-from framing import cached_track, framing_options, framing_source, motion_track, source_copy
+from framing import (DEFAULT_FRAMING, cached_track, framing_options, framing_source,
+                     motion_track, portrait_size, source_copy)
 from footage import MAX_FOOTAGE_BYTES, VIDEO_SUFFIXES, download_stock, normalize_footage, preset_footage, search_commons
 from highlights import (
-    ANALYSIS_SECONDS, MAX_CLIP_SECONDS, Highlight, SpeechUnavailable, activity_at, analysis_blocks, find_highlights,
+    MAX_CLIP_SECONDS, Highlight, SpeechUnavailable, activity_at, find_highlights, speech_regions,
 )
-from live import MAX_YOUTUBE_SESSION_BYTES, LiveSession, live_url, youtube_session_file
+from live import LIVE_BLOCK_SECONDS, MAX_YOUTUBE_SESSION_BYTES, LiveSession, live_url, youtube_session_file
 from runtime import media_binary, node_command, tool_command
 from stacked import CAMERA_POSITIONS, LAYOUTS, find_camera_crop, stacked_composition
+from timeline import timeline_options
+from twitch_chat import MAX_REPLAY, begin_device, chat_peaks, complete_device, peak_for, replay_messages, shortlist
 from visual import VisualUnavailable, shows_action
 
 ROOT = Path(__file__).resolve().parent
@@ -39,14 +45,16 @@ CACHE = Path(SCRATCH.name)
 BIN = CACHE / "bin"
 BIN.mkdir()
 FFMPEG = media_binary(imageio_ffmpeg.get_ffmpeg_exe(), BIN)
-PORT = 8811
+PORT = 8830
 APP_PATH = "/ClipFinder"
-API_VERSION = 17
+API_VERSION = 24
 MAX_BYTES = 4 * 1024**3
 MAX_SECONDS = 6 * 3600
 JOBS = {}
 RECORDINGS = {}
 LIVE_SESSIONS = {}
+TWITCH_DEVICES = {}
+TWITCH_REPLAYS = {}
 PRESETS = preset_footage(ROOT / "footage-presets")
 FOOTAGE = {item["id"]: item for item in PRESETS}
 STOCK = {}
@@ -57,6 +65,7 @@ FOOTAGE_DIR.mkdir()
 EDIT_DIR.mkdir()
 LOCK = threading.Lock()
 WORKER = threading.Semaphore(1)
+LIVE_WORKER = threading.Semaphore(1)
 CAPTION_RENDERER = threading.Semaphore(1)
 TRACK_WORKER = threading.Semaphore(1)
 
@@ -138,7 +147,8 @@ def audio_signal(path, rate=1):
         pcm.unlink(missing_ok=True)
 
 def motion_signal(path, rate=1):
-    frames = run_ffmpeg("-v", "error", "-threads", 2, "-i", path, "-an",
+    # The 32×18 motion proxy does not need deblocking on non-reference frames.
+    frames = run_ffmpeg("-v", "error", "-threads", 2, "-skip_loop_filter", "noref", "-i", path, "-an",
                         "-vf", f"fps={rate},scale=32:18,format=gray", "-threads", 1, "-f", "rawvideo", "-")
     size = 32 * 18
     changes = [0.0]
@@ -237,18 +247,44 @@ def activity_highlights(duration, sound, motion, regions, target, count):
             for event in sorted(events, key=events.__getitem__, reverse=True)[:count]]
 
 
-def find_moments(path, duration, audio, motion, options, count, progress, regions=None, *, live=False):
-    sound, picture = peaks(audio, 100), peaks(motion, 2)
+def review_regions(path, duration, sound, picture, target, count, progress, regions, chat=(), min_score=50, **kwargs):
+    selected = shortlist(chat, regions) if chat else regions
+    if sum(end - start for start, end in selected) < sum(end - start for start, end in regions) - 1:
+        progress("Реакции чата · проверяем участки до всплесков…")
+        picks = find_highlights(path, run_ffmpeg, duration, sound, picture, target, count, progress,
+                                complete=True, regions=selected, chat=chat, **kwargs)
+        if any(pick.score >= min_score for pick in picks or ()):
+            return picks
+        if kwargs.get("recognized") is not None:
+            kwargs["recognized"].clear()
+    return find_highlights(path, run_ffmpeg, duration, sound, picture, target, count, progress,
+                           complete=True, regions=regions, chat=chat, **kwargs)
+
+
+def find_moments(path, duration, sound, picture, options, count, progress, regions):
     target = options.get("custom_seconds", options["length"])
-    picks = find_highlights(path, run_ffmpeg, duration, sound, picture, target, count, progress,
-                            complete=True, fast=options.get("mode") == "fast", regions=regions,
-                            strict_live=live, phase=options.get("progress_stage"))
-    if picks is not None:
-        return picks
+    if options["mode"] != "fast":
+        picks = find_highlights(path, run_ffmpeg, duration, sound, picture, target, count, progress,
+                                complete=True, regions=regions, chat=options.get("chat_peaks", ()))
+        if picks is not None:
+            return picks
     if stage := options.get("progress_stage"):
         stage(4)
         progress("Ищем события по звуку и кадру…")
-    return activity_highlights(duration, sound, picture, regions, target, count)
+    return rank_activity(duration, sound, picture, regions, target, count, options.get("chat_peaks", ()))
+
+
+def rank_activity(duration, sound, picture, regions, target, count, chat):
+    picks = activity_highlights(duration, sound, picture, regions, target, count)
+    if not chat:
+        return picks
+    return sorted(picks, key=lambda pick: pick.score + (4 if peak_for(chat, pick.start, pick.start + pick.duration) else 0),
+                  reverse=True)
+
+
+def chat_label(peaks, start, end):
+    peak = peak_for(peaks, start, end)
+    return {"chat_viewers": peak.viewers} if peak else {}
 
 
 def overlaps(pick, spans):
@@ -257,9 +293,9 @@ def overlaps(pick, spans):
 
 
 def export_span(pick, duration, custom_seconds):
-    if custom_seconds is None:
+    if custom_seconds is None and pick.duration >= 15:
         return pick
-    length = min(custom_seconds, duration)
+    length = min(custom_seconds if custom_seconds is not None else 15, duration)
     desired_start = pick.start + pick.duration - length
     start = max(0, min(desired_start, duration - length))
     quote = pick.text if start <= pick.start + .05 else ""
@@ -270,8 +306,8 @@ def validate_length(options):
     length = options.get("length")
     if length == "custom":
         seconds = options.get("custom_seconds")
-        if type(seconds) is not int or not 1 <= seconds <= MAX_CLIP_SECONDS:
-            raise ValueError("Укажи длительность от 1 до 120 секунд.")
+        if type(seconds) is not int or not 15 <= seconds <= MAX_CLIP_SECONDS:
+            raise ValueError("Укажи длительность от 15 до 120 секунд.")
     elif length in ("auto", 15, 20, 25, 30):
         options.pop("custom_seconds", None)
     else:
@@ -282,13 +318,10 @@ def validate_review_options(options):
     score = options.get("min_score", 50)
     if type(score) is not int or not 0 <= score <= 100:
         raise ValueError("Минимальная оценка должна быть от 0 до 100.")
-    for key in ("exclude_profanity", "exclude_adult"):
-        if type(options.get(key, False)) is not bool:
-            raise ValueError("Проверь настройки фильтров.")
     options["min_score"] = score
 
 
-def checked_export(path, target, output, options, progress, *, live=False):
+def checked_export(path, target, output, options, progress, *, live=False, transcript=""):
     if output.score < options.get("min_score", 50):
         return None
     progress(f"Оценка {output.score}/100 · проверяем кадр…")
@@ -303,10 +336,7 @@ def checked_export(path, target, output, options, progress, *, live=False):
                       options.get("camera_position", "auto"), live=live, geometry=geometry)
     progress(f"Оценка {output.score}/100 · проверяем мат и 18+…")
     info = media_info(target)
-    review = review_clip(target, run_ffmpeg, output.duration, bool(info.get("audio_codec")))
-    if rejected(review, options):
-        target.unlink(missing_ok=True)
-        return None
+    review = review_clip(target, run_ffmpeg, output.duration, bool(info.get("audio_codec")), transcript)
     progress(f"Оценка {output.score}/100 · сохраняем исходный кадр для монтажа…")
     original = source_copy(target)
     seek = ("-i", path, "-ss", output.start) if live else ("-ss", output.start, "-i", path)
@@ -325,11 +355,11 @@ def checked_export(path, target, output, options, progress, *, live=False):
 def make_live_clip(path, target, options, excluded):
     report = options.get("progress", lambda _: None)
     report("Ждём запуска анализа…")
-    with WORKER:
+    with LIVE_WORKER:
         info = media_info(path)
         duration = float(info.get("duration") or 0)
-        if duration < 12:
-            report("Для анализа нужно хотя бы 12 секунд видео.")
+        if duration < 15:
+            report("Для анализа нужно хотя бы 15 секунд видео.")
             return None
         if stage := options.get("progress_stage"):
             stage(2)
@@ -339,15 +369,17 @@ def make_live_clip(path, target, options, excluded):
         window = [(0, duration)]
         target_length = options.get("custom_seconds", options["length"])
         attempted = set()
+        recognized = []
         checked_count = 0
+        chat = options.get("chat_peaks", ())
 
         def candidates():
             if options.get("mode") != "fast":
                 try:
-                    semantic = find_highlights(
-                        path, run_ffmpeg, duration, sound, picture,
-                        target_length, 12, report, complete=True, regions=window,
-                        strict_live=True, phase=options.get("progress_stage"),
+                    semantic = review_regions(
+                        path, duration, sound, picture, target_length, 12, report, window,
+                        chat=chat, min_score=options.get("min_score", 50),
+                        strict_live=True, phase=options.get("progress_stage"), recognized=recognized,
                     )
                 except SpeechUnavailable:
                     report("Распознавание речи недоступно. Ищем моменты по звуку и кадру…")
@@ -356,11 +388,14 @@ def make_live_clip(path, target, options, excluded):
             if stage := options.get("progress_stage"):
                 stage(4)
             report("Ищем яркие моменты по звуку и движению в кадре…")
-            yield from activity_highlights(duration, sound, picture,
-                                           window, target_length, 12)
+            # With chat-assisted semantic selection, a burst never promotes a clip without a story.
+            if chat and options.get("mode") != "fast":
+                yield from activity_highlights(duration, sound, picture, window, target_length, 12)
+            else:
+                yield from rank_activity(duration, sound, picture, window, target_length, 12, chat)
 
         for pick in candidates():
-            output = export_span(pick, duration, options.get("custom_seconds"))
+            output = export_span(pick, duration, None if target_length == "auto" else target_length)
             if output.score < options.get("min_score", 50) or overlaps(output, excluded):
                 continue
             bounds = (output.start, output.start + output.duration)
@@ -368,16 +403,17 @@ def make_live_clip(path, target, options, excluded):
                 continue
             attempted.add(bounds)
             checked_count += 1
-            checked = checked_export(path, target, output, options, report, live=True)
+            text = " ".join(word for timestamp, word in recognized if bounds[0] <= timestamp < bounds[1])
+            checked = checked_export(path, target, output, options, report, live=True, transcript=text)
             if checked is None:
                 continue
             fallback, review = checked
             return (output.start, round(output.duration, 2), output.reason, output.text,
                     output.start + output.duration, fallback,
                     fit_content_box(info["size"]) if options["layout"] == "fit" else None,
-                    {"score": output.score, **review})
+                    {"score": output.score, **review, **chat_label(chat, *bounds)})
         if checked_count:
-            report(f"Проверено моментов: {checked_count}. Ни один не прошёл проверку кадра и фильтры.")
+            report(f"Проверено моментов: {checked_count}. Ни один не прошёл проверку кадра.")
         else:
             report("В этом блоке нет новых моментов с выбранной минимальной оценкой.")
         return None
@@ -395,26 +431,41 @@ class Recording:
     count: int
     picks: deque[Highlight]
     options: dict
+    remaining: deque[tuple[float, float]]
+    search: Callable[[list[tuple[float, float]], str], list[Highlight]]
     duration: float = 0
     custom_seconds: int | None = None
 
     @property
     def has_more(self):
-        return bool(self.picks)
+        return bool(self.picks or self.remaining)
 
 
 def render_batch(job, recording):
     with WORKER:
-        write_recording_batch(job, recording)
+        write_recording_batch(job, recording, search_more=True)
 
 
-def write_recording_batch(job, recording):
+def next_recording_windows(recording, prefix=""):
+    count = min(4, len(recording.remaining))
+    regions = [recording.remaining[index] for index in range(count)]
+    recording.picks.extend(recording.search(sorted(regions), prefix))
+    for _ in regions:
+        recording.remaining.popleft()
+
+
+def write_recording_batch(job, recording, *, search_more=False, continue_search=False):
     clips = list(job["clips"])
     previous_count = len(clips)
     try:
         # Keep work per request bounded, even if a long VOD contains mostly menus.
         for _ in range(20):
-            if not recording.picks or len(clips) - previous_count == recording.count:
+            if len(clips) - previous_count == recording.count:
+                break
+            if not recording.picks and search_more and recording.remaining:
+                next_recording_windows(recording)
+                search_more = False
+            if not recording.picks:
                 break
             pick = recording.picks[0]
             output = export_span(pick, recording.duration, recording.custom_seconds)
@@ -427,16 +478,20 @@ def write_recording_batch(job, recording):
             if checked is not None:
                 fallback, review = checked
                 clips.append(dict(start=output.start, length=output.duration, reason=output.reason,
-                                  quote=output.text, score=output.score, **review, name=name,
+                                  quote=output.text, score=output.score, **review,
+                                  **chat_label(recording.options.get("chat_peaks", ()), output.start,
+                                               output.start + output.duration), name=name,
                                   camera_fallback=fallback, layout=recording.layout,
                                   fit_box=(fit_content_box(media_info(recording.path)["size"])
                                            if recording.layout == "fit" else None)))
                 update(job, clips=list(clips))
             recording.picks.popleft()
-        if len(clips) > previous_count:
-            status = "Нарезка готова"
+        if continue_search and recording.remaining:
+            return
+        if clips:
+            status = "Нарезка готова" if len(clips) > previous_count else "В проверенных участках нет новых клипов."
         else:
-            status = "В проверенных блоках нет новых клипов, прошедших оценку и фильтры."
+            status = "В проверенных участках нет клипов, прошедших оценку и проверку кадра."
         update(job, state="done", status=status, has_more=recording.has_more)
         if not recording.has_more:
             recording.path.unlink(missing_ok=True)
@@ -452,6 +507,27 @@ def write_recording_batch(job, recording):
         update(job, state="error", status="Не удалось собрать клип.", has_more=recording.has_more)
 
 
+def finish_recording_search(job, recording):
+    total = len(recording.remaining)
+    try:
+        while recording.remaining:
+            first = total - len(recording.remaining) + 1
+            last = min(total, first + 3)
+            block = str(first) if first == last else f"{first}–{last}"
+            with WORKER:
+                next_recording_windows(recording, f"Дополнительный поиск · участки {block} из {total} · ")
+        with WORKER:
+            recording.picks = deque(sorted(recording.picks, key=lambda pick: (-pick.score, pick.start)))
+            write_recording_batch(job, recording)
+    except SpeechUnavailable:
+        update(job, state="error", status="Дополнительный поиск остановился: модель речи недоступна.",
+               has_more=recording.has_more)
+    except Exception as error:
+        print(f"Additional recording search failed: {error}", file=sys.stderr, flush=True)
+        update(job, state="error", status="Не удалось завершить дополнительный поиск.",
+               has_more=recording.has_more)
+
+
 def process(job, folder, options, path=None):
     with WORKER:
         try:
@@ -462,29 +538,19 @@ def process(job, folder, options, path=None):
             duration = duration_of(path)
             if not 15 <= duration <= MAX_SECONDS:
                 raise ValueError("Выбери запись длительностью от 15 секунд до 6 часов.")
-            audio, motion = audio_signal(path), motion_signal(path)
-            remaining = deque(analysis_blocks(duration))
-            block_count = len(remaining)
-            processed_blocks = 0
+            sound, picture = peaks(audio_signal(path), 100), peaks(motion_signal(path), 2)
+            remaining = deque()
+            regions = ([(0, duration)] if options["mode"] == "fast" else
+                       speech_regions(duration, sound, picture, complete=True, reserve=remaining))
 
-            def search(regions):
-                nonlocal processed_blocks
-                first = processed_blocks + 1
-                last = processed_blocks + len(regions)
-                batch = str(first) if first == last else f"{first}–{last}"
-                picks = find_moments(path, duration, audio, motion, options, 120,
-                                     lambda status: update(job, status=f"Блоки {batch} из {block_count} · {status}"),
-                                     regions)
-                processed_blocks = last
-                return picks
+            def search(regions, prefix=""):
+                picks = find_moments(path, duration, sound, picture, options, 120,
+                                     lambda status: update(job, status=prefix + status), regions)
+                return sorted(picks, key=lambda pick: (-pick.score, pick.start))
 
-            picks = []
-            while remaining:
-                regions = [remaining.popleft() for _ in range(min(2, len(remaining)))]
-                picks.extend(search(regions))
-            picks.sort(key=lambda pick: (-pick.score, pick.start))
-            recording = Recording(path, options["layout"], options["count"], deque(picks),
-                                  options, duration, options.get("custom_seconds"))
+            length = options.get("custom_seconds", options["length"])
+            recording = Recording(path, options["layout"], options["count"], deque(search(regions)),
+                                  options, remaining, search, duration, None if length == "auto" else length)
             with LOCK:
                 RECORDINGS[job["id"]] = recording
         except (ValueError, SpeechUnavailable) as error:
@@ -497,7 +563,9 @@ def process(job, folder, options, path=None):
             update(job, state="error", status="Не удалось обработать запись.", has_more=False)
             shutil.rmtree(folder, ignore_errors=True)
             return
-        write_recording_batch(job, recording)
+        write_recording_batch(job, recording, continue_search=True)
+    if recording.remaining and job["state"] == "running":
+        finish_recording_search(job, recording)
 
 
 def publish_caption(job, name, state, message, result=None):
@@ -549,13 +617,15 @@ def public_asset(item):
     return {key: value for key, value in item.items() if key not in ("path", "thumbnail_path", "url")}
 
 
-def export_edit(job, source, duration, segments, assets, style, placement, fit_box=None, framing=None):
+def export_edit(job, source, duration, segments, assets, style, placement, fit_box=None, framing=None,
+                timeline=None, stacked=False, layout="fill"):
     try:
         words = []
         warning = ""
+        audio_present = bool(media_info(source).get("audio_codec"))
         if style != "none":
             update(job, status="Распознаём речь для субтитров…")
-            if media_info(source).get("audio_codec"):
+            if audio_present:
                 directory = source.parent / "captions" / source.stem
                 directory.mkdir(parents=True, exist_ok=True)
                 words = transcribe(source, duration, directory, run_ffmpeg, WORKER)
@@ -563,8 +633,6 @@ def export_edit(job, source, duration, segments, assets, style, placement, fit_b
                 words = placement.select_words(words)
             if not words:
                 warning = "На выбранном участке нет распознанной речи." if placement else "Речь в клипе не распознана."
-                if not segments and not framing:
-                    raise ValueError(warning)
         update(job, status="Собираем видео…")
         target = EDIT_DIR / (job["id"] + ".mp4")
         fps = None
@@ -572,7 +640,8 @@ def export_edit(job, source, duration, segments, assets, style, placement, fit_b
             files = [source, *(assets[key]["path"] for key in {item["asset"] for item in segments})]
             fps = min(60, max(float(media_info(path).get("fps") or 30) for path in files))
         with CAPTION_RENDERER:
-            render_edit(source, target, duration, segments, assets, words, style, run_ffmpeg, placement, fps, fit_box, framing)
+            render_edit(source, target, duration, segments, assets, words, style, run_ffmpeg, placement, fps,
+                        fit_box, framing, timeline, audio_present, stacked, tuple(job["size"]), layout)
         update(job, state="done", status="Монтаж готов.", warning=warning)
     except ValueError as error:
         update(job, state="error", status=str(error))
@@ -608,8 +677,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.analyze_framing()
         if route == "/api/edits":
             return self.start_edit()
+        if route == "/api/banner":
+            return self.upload_banner()
         if route == "/api/live":
             return self.start_live()
+        if route == "/api/twitch/replay":
+            return self.upload_chat_replay()
+        if route == "/api/twitch/device":
+            return self.start_twitch_device()
+        device = re.fullmatch(r"/api/twitch/device/([a-f0-9]{32})", route)
+        if device:
+            return self.poll_twitch_device(device[1])
         action = re.fullmatch(r"/api/live/([a-f0-9]{32})/(clip|more|stop)", route)
         if action:
             return self.live_action(*action.groups())
@@ -645,6 +723,18 @@ class Handler(BaseHTTPRequestHandler):
                 options["url"] = source_url(options.get("url", ""))
             if (source == "file") != (size > 0):
                 raise ValueError("Выбери файл видео.")
+            chat = options.pop("chat_replay", None)
+            options.pop("chat_peaks", None)
+            chat_status = ""
+            if chat is not None:
+                with LOCK:
+                    replay = TWITCH_REPLAYS.pop(chat, None) if isinstance(chat, str) else None
+                if replay is None or replay[0] < time.monotonic():
+                    raise ValueError("Загрузи JSON повтора чата заново.")
+                _, options["chat_peaks"], messages = replay
+                count = len(options["chat_peaks"])
+                chat_status = f"Повтор чата: {messages} сообщений, всплесков: {count}." if count else (
+                    "В повторе чата нет выраженных всплесков. Отбираем по речи, звуку и кадру.")
             job_id = uuid.uuid4().hex
             folder = CACHE / job_id
             folder.mkdir()
@@ -659,7 +749,7 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Файл передан не полностью.")
                         file.write(chunk)
                         remaining -= len(chunk)
-            job = dict(id=job_id, state="running", status="В очереди…", clips=[])
+            job = dict(id=job_id, state="running", status="В очереди…", clips=[], chat_status=chat_status)
             with LOCK:
                 JOBS[job_id] = job
             threading.Thread(target=process, args=(job, folder, options, path), daemon=True).start()
@@ -677,7 +767,7 @@ class Handler(BaseHTTPRequestHandler):
             if job and job["state"] == "running":
                 error = "Дождись завершения текущей подборки."
             elif not recording or not recording.has_more:
-                error = "Других кандидатов в проверенных участках не осталось."
+                error = "Других участков и кандидатов не осталось."
             else:
                 job.update(state="running", status="Проверяем следующие моменты…", has_more=False)
         if error:
@@ -765,6 +855,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "Не удалось проанализировать движение. Доступно ручное кадрирование."}, 400)
         return self.json({"points": points})
 
+    def upload_banner(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 24 <= length <= 4 * 1024 * 1024:
+                raise ValueError
+            image = self.rfile.read(length)
+            header = bytes.fromhex("89504e470d0a1a0a0000000d494844520000043800000780")
+            if len(image) != length or not image.startswith(header):
+                raise ValueError
+            asset = uuid.uuid4().hex
+            (EDIT_DIR / (asset + ".png")).write_bytes(image)
+            return self.json({"id": asset}, 201)
+        except (ValueError, OSError):
+            return self.json({"error": "Не удалось подготовить изображение баннера."}, 400)
+
     def start_edit(self):
         try:
             options = json.loads(self.headers.get("X-Clip-Options", "{}"))
@@ -779,6 +884,11 @@ class Handler(BaseHTTPRequestHandler):
                 assets = FOOTAGE.copy()
                 recording = RECORDINGS.get(job_id)
             duration = min(duration_of(source), MAX_CLIP_SECONDS)
+            quality = options.get("quality", "fullhd")
+            if quality not in ("source", "fullhd"):
+                raise ValueError("Выбери разрешение видео.")
+            size = (1080, 1920)
+            layout = clip.get("layout", "fill")
             stacked = clip.get("layout") == "stack" and not clip.get("camera_fallback")
             segments = edit_segments(options.get("segments", []), assets, duration, stacked)
             fit_box = clip.get("fit_box")
@@ -788,9 +898,13 @@ class Handler(BaseHTTPRequestHandler):
                 fit_box = fit_content_box(media_info(recording.path)["size"])
             placement = caption_placement(options.get("captions"), duration) if style != "none" else None
             framing = None
-            if options.get("framing") is not None:
+            if options.get("framing") is not None or quality == "source":
                 original, geometry = framing_source(clip, source)
-                settings = framing_options(options["framing"], geometry)
+                if quality == "source":
+                    if not geometry["original"]:
+                        raise ValueError("Исходное разрешение недоступно для этого клипа.")
+                    size = portrait_size(geometry["screen"][2:])
+                settings = framing_options(options.get("framing") or DEFAULT_FRAMING, geometry)
                 points = []
                 if settings["follow"]:
                     track_path = cached_track(original, source)
@@ -798,16 +912,19 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Сначала запусти автонаведение в редакторе.")
                 framing = original, geometry, settings, points
                 fit_box = None
-            if not segments and style == "none" and not framing:
-                raise ValueError("Настрой кадр, добавь футаж или выбери субтитры.")
+                if layout == "fit" and not settings["height"] and not settings.get("screenCrop") and not points:
+                    fit_box = fit_content_box(geometry["screen"][2:], size)
+            timeline = timeline_options(options.get("timeline"), duration, EDIT_DIR)
+            if "quality" not in options and not segments and style == "none" and not framing and not timeline:
+                raise ValueError("Измени клип на таймлайне или добавь оформление.")
         except (ValueError, AttributeError, OSError) as error:
             return self.json({"error": str(error)}, 400)
         edit_id = uuid.uuid4().hex
-        edit = dict(id=edit_id, state="running", status="Монтаж в очереди…",
+        edit = dict(id=edit_id, state="running", status="Монтаж в очереди…", quality=quality, size=size,
                     credits=footage_credits(segments, assets))
         with LOCK:
             EDIT_JOBS[edit_id] = edit
-        threading.Thread(target=export_edit, args=(edit, source, duration, segments, assets, style, placement, fit_box, framing),
+        threading.Thread(target=export_edit, args=(edit, source, duration, segments, assets, style, placement, fit_box, framing, timeline, stacked, layout),
                          daemon=True).start()
         return self.json({"id": edit_id}, 202)
 
@@ -842,6 +959,82 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=caption_clips, args=(job, names, style), daemon=True).start()
         return self.json({"id": job_id}, 202)
 
+    def upload_chat_replay(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= MAX_REPLAY:
+                raise ValueError("Выбери JSON повтора чата размером до 32 МБ.")
+            payload = self.rfile.read(length)
+            if len(payload) != length:
+                raise ValueError("Файл чата передан не полностью.")
+            messages = replay_messages(payload)
+            peaks = chat_peaks(messages)
+        except (ValueError, OSError) as error:
+            return self.json({"error": str(error)}, 400)
+        ticket = uuid.uuid4().hex
+        now = time.monotonic()
+        with LOCK:
+            for key, replay in list(TWITCH_REPLAYS.items()):
+                if replay[0] <= now:
+                    TWITCH_REPLAYS.pop(key)
+            if len(TWITCH_REPLAYS) >= 16:
+                TWITCH_REPLAYS.pop(next(iter(TWITCH_REPLAYS)))
+            TWITCH_REPLAYS[ticket] = (now + 1800, peaks, len(messages))
+        return self.json({"id": ticket, "messages": len(messages), "peaks": len(peaks)}, 201)
+
+    def start_twitch_device(self):
+        try:
+            options = json.loads(self.headers.get("X-Clip-Options", "{}"))
+            client = options.get("client") or os.environ.get("CLIP_TWITCH_CLIENT_ID", "")
+            device = begin_device(client)
+            interval = max(5, int(device.get("interval", 5)))
+            expiry = min(1800, int(device.get("expires_in", 1800)))
+        except (ValueError, AttributeError, TypeError, URLError, OSError) as error:
+            message = str(error) if isinstance(error, ValueError) else "Не удалось запросить код Twitch."
+            return self.json({"error": message}, 400)
+        now = time.monotonic()
+        ticket = uuid.uuid4().hex
+        with LOCK:
+            for key, previous in list(TWITCH_DEVICES.items()):
+                if previous["expiry"] <= now:
+                    TWITCH_DEVICES.pop(key)
+            if len(TWITCH_DEVICES) >= 16:
+                TWITCH_DEVICES.pop(next(iter(TWITCH_DEVICES)))
+            TWITCH_DEVICES[ticket] = dict(client=client, device=device["device_code"], interval=interval,
+                                          expiry=now + expiry, next=now + interval, pending=False)
+        activation = "https://www.twitch.tv/activate?" + urlencode({
+            "public": "true", "device-code": device["user_code"],
+        })
+        return self.json({"id": ticket, "url": activation, "code": device["user_code"], "interval": interval}, 201)
+
+    def poll_twitch_device(self, ticket):
+        now = time.monotonic()
+        with LOCK:
+            device = TWITCH_DEVICES.get(ticket)
+            if not device or device["expiry"] <= now:
+                TWITCH_DEVICES.pop(ticket, None)
+                return self.json({"error": "Код Twitch истёк. Запроси новый."}, 400)
+            if device.get("token"):
+                return self.json({"state": "connected"})
+            if device["pending"] or device["next"] > now:
+                return self.json({"state": "waiting", "interval": device["interval"]})
+            device["pending"] = True
+        try:
+            token = complete_device(device["client"], device["device"])
+        except (ValueError, URLError, OSError) as error:
+            message = str(error) if isinstance(error, ValueError) else "Twitch временно недоступен. Повтори проверку кода."
+            return self.json({"error": message}, 400)
+        finally:
+            with LOCK:
+                device["pending"] = False
+                device["next"] = time.monotonic() + device["interval"]
+        if not token:
+            return self.json({"state": "waiting", "interval": device["interval"]})
+        with LOCK:
+            device.update(token=token, expiry=time.monotonic() + 14000)
+            device.pop("device", None)
+        return self.json({"state": "connected"})
+
     def start_live(self):
         try:
             options = json.loads(self.headers.get("X-Clip-Options", "{}"))
@@ -856,6 +1049,15 @@ class Handler(BaseHTTPRequestHandler):
             options["auto"] = options.get("auto", True) is True
             if not options["demo"]:
                 options["url"] = live_url(options.get("url", ""))
+            twitch_chat = options.pop("twitch_chat", None)
+            twitch_token = None
+            if twitch_chat and not options["demo"] and urlsplit(options["url"]).hostname == "www.twitch.tv":
+                with LOCK:
+                    login = TWITCH_DEVICES.get(twitch_chat) if isinstance(twitch_chat, str) else None
+                    if login and login["expiry"] > time.monotonic():
+                        twitch_token = login.get("token")
+                if not twitch_token:
+                    raise ValueError("Сессия чтения Twitch-чата недоступна. Подключи её заново или продолжи без чата.")
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 <= size <= MAX_YOUTUBE_SESSION_BYTES:
                 raise ValueError("Выбери файл cookies.txt размером до 64 КБ.")
@@ -879,10 +1081,10 @@ class Handler(BaseHTTPRequestHandler):
                 job = dict(id=job_id, state="connecting", busy=False, buffer=0, clips=[],
                            status="Подключаемся к эфиру…", clip_status="", length=options["length"],
                            min_buffer=max(15, options.get("custom_seconds", 15)),
-                           block_length=ANALYSIS_SECONDS, capture_block=1, capture_seconds=0,
-                           analysis_stage=0, analysis_block=None)
+                           block_length=LIVE_BLOCK_SECONDS, capture_block=1, capture_seconds=0,
+                           analysis_stage=0, analysis_block=None, chat_status="", chat_count=0)
                 session = LiveSession(folder, FFMPEG, ROOT / "demo.m4a", options,
-                                      lambda **fields: update(job, **fields), make_live_clip, youtube_session)
+                                      lambda **fields: update(job, **fields), make_live_clip, youtube_session, twitch_token)
                 JOBS[job_id] = job
                 LIVE_SESSIONS[job_id] = session
         if active:
@@ -956,12 +1158,13 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         pages = {"/": "index.html", APP_PATH: "index.html", "/live": "live.html",
                  APP_PATH + "/live": "live.html", "/style.css": "style.css",
-                 "/clip-card.js": "clip-card.js", "/editor.js": "editor.js",
+                 "/clip-card.js": "clip-card.js", "/editor.js": "editor.js", "/timeline.js": "timeline.js",
                  APP_PATH + "/studio": "ball_escape_studio_v4.html"}
         if url.path in pages:
             return self.send_file(ROOT / pages[url.path])
         if url.path == "/api/version":
-            return self.json({"version": API_VERSION, "youtube_session": True})
+            return self.json({"version": API_VERSION, "youtube_session": True,
+                              "twitch_client_id": os.environ.get("CLIP_TWITCH_CLIENT_ID", "")})
         if url.path == "/api/footage/presets":
             return self.json({"items": [public_asset(item) for item in PRESETS]})
         if url.path == "/api/footage/search":
@@ -1004,7 +1207,10 @@ class Handler(BaseHTTPRequestHandler):
                 source, geometry = framing_source(clip, path)
             except (ValueError, OSError):
                 return self.json({"error": "Исходный кадр недоступен."}, 404)
-            return self.send_file(source, False) if framing_route[3] else self.json({**geometry, "manual_fit": True})
+            if framing_route[3]:
+                return self.send_file(source, False)
+            size = portrait_size(geometry["screen"][2:]) if geometry["original"] else None
+            return self.json({**geometry, "manual_fit": True, "screen_crop": True, "source_size": size})
         match = re.fullmatch(
             r"/api/jobs/([a-f0-9]{32})(?:/((?:clip-[1-9]\d*|live-\d{4,})(?:-sub-[a-z]+)?\.mp4))?",
             url.path,

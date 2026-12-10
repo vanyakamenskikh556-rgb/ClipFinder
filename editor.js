@@ -5,14 +5,6 @@ const studioPaletteKey = 'clipfinder.ball-studio.palette';
 const studioClipHeight = 1190;
 const framingDefaults = {cameraHeight:37, cameraZoom:100, screenZoom:100, screenX:50, screenY:50, follow:false};
 
-function trackedCenter(points, time) {
-  const end = points.findIndex(point => point[0] > time);
-  if (end < 0) return points[points.length - 1].slice(1);
-  if (end === 0) return points[0].slice(1);
-  const a = points[end - 1], b = points[end];
-  const fraction = (time - a[0]) / (b[0] - a[0]);
-  return [a[1] + (b[1] - a[1]) * fraction, a[2] + (b[2] - a[2]) * fraction];
-}
 let editorPanel;
 
 function makeClipEditor() {
@@ -35,6 +27,8 @@ function makeClipEditor() {
           <div class="editor-caption-sample" data-control="caption-sample" aria-hidden="true" hidden>
             <span>текст <em>субтитров</em></span>
           </div>
+          <canvas class="timeline-overlay" data-control="effects-view" width="540" height="960" hidden></canvas>
+          <canvas class="timeline-overlay timeline-banner" data-control="banner-view" width="540" height="960" hidden></canvas>
         </div>
         <div class="editor-transport">
           <button type="button" data-control="play">Воспроизвести</button>
@@ -49,20 +43,20 @@ function makeClipEditor() {
         <label class="editor-title-field">Описание клипа
           <textarea data-control="description" rows="2" maxlength="2000"></textarea>
         </label>
+        ${typeof clipTimelineMarkup === 'string' ? clipTimelineMarkup : ''}
         <fieldset class="editor-framing" data-control="framing" hidden>
-          <legend>Кадрирование</legend>
+          <legend>Вебкамера</legend>
           <div class="editor-caption-sliders" data-control="camera-controls" hidden>
             <label>Высота вебки <output></output><input data-control="camera-height" aria-label="Высота вебки" type="range" min="15" max="65"></label>
             <label>Масштаб вебки <output></output><input data-control="camera-zoom" aria-label="Масштаб вебки" type="range" min="100" max="250"></label>
           </div>
-          <div class="editor-caption-sliders">
-            <label>Масштаб экрана <output></output><input data-control="screen-zoom" aria-label="Масштаб экрана" type="range" min="100" max="250"></label>
-            <label>Экран по горизонтали <input data-control="screen-x" type="range" min="0" max="100"></label>
-            <label>Экран по вертикали <input data-control="screen-y" type="range" min="0" max="100"></label>
-          </div>
           <div class="actions">
-            <button type="button" data-control="follow" aria-pressed="false">Автонаведение</button>
-            <button type="button" data-control="reset-framing">Сбросить кадр</button>
+            <button type="button" data-control="crop-toggle" aria-expanded="false">Выделить вебку мышью</button>
+            <button type="button" data-control="reset-framing">Сбросить вебку</button>
+          </div>
+          <div data-control="crop-picker" hidden>
+            <p class="hint">Выдели вебку на исходном кадре. Потяни за угол, чтобы изменить границы, или за середину, чтобы сдвинуть рамку.</p>
+            <canvas class="editor-crop-canvas" data-control="crop-canvas" aria-label="Рамка обрезки вебкамеры"></canvas>
           </div>
           <p class="hint" data-control="framing-status" role="status"></p>
         </fieldset>
@@ -114,7 +108,15 @@ function makeClipEditor() {
           </div>
         </div>
         <div class="editor-export">
-        <button class="primary" data-control="export" type="button">Собрать MP4</button>
+        <div class="timeline-fields">
+          <label>Разрешение MP4
+            <select data-control="quality">
+              <option value="fullhd">Full HD · 1080 × 1920</option>
+              <option value="source" disabled>Разрешение исходника</option>
+            </select>
+          </label>
+          <button class="primary" data-control="export" type="button">Собрать MP4</button>
+        </div>
         <p class="hint" data-control="status" role="status"></p>
         <div class="editor-output" data-control="output"></div>
         </div>
@@ -125,6 +127,15 @@ function makeClipEditor() {
     node.dataset.control.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), node
   ]));
   let draft;
+  const timeline = typeof setupClipTimeline === 'function' ? setupClipTimeline(
+    panel.querySelector('.clip-timeline'), c.player, c.effectsView, c.bannerView,
+    () => { changed(); syncFrame(); },
+    time => {
+      if (pendingPosition === null) c.player.currentTime = time;
+      else pendingPosition = time;
+      syncFrame();
+    }, c.play
+  ) : null;
   let editing = null;
   let epoch = 0;
   let importing = false;
@@ -134,14 +145,46 @@ function makeClipEditor() {
   let frameRequest = null;
   let pendingPosition = null;
   let framingPreview = null;
+  let cropDrag = null;
+  const cropContext = c.cropCanvas.getContext('2d');
   const frameContext = c.composite.getContext('2d');
-  const framingInputs = {cameraHeight:c.cameraHeight, cameraZoom:c.cameraZoom,
-    screenZoom:c.screenZoom, screenX:c.screenX, screenY:c.screenY};
+  const framingInputs = {cameraHeight:c.cameraHeight, cameraZoom:c.cameraZoom};
+
+  function cameraRegion() {
+    return draft?.geometry?.original ? draft.geometry.screen : draft?.geometry?.camera;
+  }
+
+  function cropSelection() {
+    if (draft.framing?.cameraCrop) return draft.framing.cameraCrop;
+    const camera = draft.geometry?.camera;
+    if (!camera) return null;
+    const [x, y, width, height] = camera;
+    const [baseX, baseY, baseWidth, baseHeight] = cameraRegion();
+    return [x - baseX, y - baseY, x + width - baseX, y + height - baseY].map((edge, index) =>
+      clamp(Math.round(edge / (index % 2 ? baseHeight : baseWidth) * 10000), 0, 10000));
+  }
+
+  function cameraBox() {
+    const crop = draft?.framing?.cameraCrop;
+    if (!crop) return draft?.geometry?.camera;
+    const [x, y, width, height] = cameraRegion();
+    const [left, top, right, bottom] = crop.map((edge, index) =>
+      Math.floor(edge * (index % 2 ? height : width) / 20000) * 2);
+    return [x + left, y + top, Math.max(2, right - left), Math.max(2, bottom - top)];
+  }
+
+  function renderQuality() {
+    const size = draft.geometry?.source_size;
+    const source = c.quality.options[1];
+    source.disabled = !size;
+    source.textContent = size ? 'Разрешение исходника · ' + size.join(' × ') : 'Разрешение исходника недоступно';
+    c.quality.value = draft.quality;
+  }
 
   function renderFramingControls() {
     c.framing.hidden = !draft.geometry;
-    c.cameraControls.hidden = !draft.geometry?.camera;
-    c.screenZoom.max = draft.geometry?.manual_fit ? 350 : 250;
+    c.cameraControls.hidden = !cameraBox();
+    c.cropToggle.hidden = !cameraRegion();
     const settings = draft.framing || framingDefaults;
     for (const [field, input] of Object.entries(framingInputs)) {
       input.value = settings[field];
@@ -151,18 +194,15 @@ function makeClipEditor() {
         input.setAttribute('aria-valuetext', readout.value);
       }
     }
-    c.follow.setAttribute('aria-pressed', String(settings.follow));
-    c.follow.textContent = settings.follow ? 'Выключить автонаведение' : 'Автонаведение';
-    c.follow.disabled = Boolean(draft.tracking);
     c.resetFraming.disabled = !draft.framing;
-    c.framingStatus.textContent = draft.framingStatus ||
-      (!draft.geometry?.original ? 'Кадрирование в пределах готового клипа.' :
-        !draft.geometry.camera ? 'В этом клипе доступно кадрирование экрана.' : '');
+    c.framingStatus.textContent = !cameraRegion() ? 'Кадр вебки недоступен.' :
+      !draft.geometry.original ? 'Рамка ограничена областью вебки в готовом клипе.' : '';
+    renderQuality();
   }
 
   function updatePlayerSource() {
     const path = '/api/jobs/' + draft.job + '/' + draft.clip +
-      (draft.framing && draft.geometry.original ? '/framing/video' : '');
+      ((draft.framing || !c.cropPicker.hidden) && draft.geometry?.original ? '/framing/video' : '');
     if (c.player.getAttribute('src') === path) return;
     pendingPosition = pendingPosition ?? c.player.currentTime;
     c.player.pause();
@@ -193,28 +233,73 @@ function makeClipEditor() {
   }
 
   function paintFraming() {
-    if (!draft?.framing || !framingPreview || c.player.readyState < 2) return;
-    const {camera, screen} = draft.geometry;
-    const {cameraHeight, cameraZoom, screenZoom, screenX, screenY, follow} = draft.framing;
+    if (c.composite.hidden || !framingPreview || c.player.readyState < 2) return;
+    const camera = cameraBox(), {screen} = draft.geometry;
+    const {cameraHeight, cameraZoom} = draft.framing || framingDefaults;
     const height = camera ? Math.floor(1920 * cameraHeight / 200) * 2 : 0;
-    const center = follow ? trackedCenter(draft.track, c.player.currentTime) : [screenX / 100, screenY / 100];
     const {limit, offset} = framingPreview;
     frameContext.clearRect(0, 0, 540, 960);
     frameContext.save();
     frameContext.beginPath();
     frameContext.rect(0, 0, 540, limit / 2);
     frameContext.clip();
-    if (camera) drawPanel(camera, 0, height, cameraZoom, [.5, .5], offset);
-    drawPanel(screen, height, 1920 - height, screenZoom, center, offset, Boolean(camera && !follow && draft.geometry.manual_fit));
+    if (camera) drawPanel(camera, 0, height, cameraZoom, [.5, .5], offset, true);
+    drawPanel(screen, height, 1920 - height, 100, [.5, .5], offset, Boolean(camera));
     frameContext.restore();
+  }
+
+  function showCropPicker(show) {
+    cropDrag = null;
+    c.cropPicker.hidden = !show;
+    c.cropToggle.setAttribute('aria-expanded', String(show));
+    c.cropToggle.textContent = show ? 'Закрыть рамку обрезки' : 'Выделить вебку мышью';
+  }
+
+  function paintCropPicker() {
+    if (c.cropPicker.hidden || !draft?.geometry || c.player.readyState < 2) return;
+    const region = cameraRegion();
+    if (!region) return;
+    const [x, y, width, height] = region;
+    const factor = 640 / Math.max(width, height);
+    const canvasWidth = Math.round(width * factor), canvasHeight = Math.round(height * factor);
+    if (c.cropCanvas.width !== canvasWidth) c.cropCanvas.width = canvasWidth;
+    if (c.cropCanvas.height !== canvasHeight) c.cropCanvas.height = canvasHeight;
+    cropContext.drawImage(c.player, x, y, width, height, 0, 0, canvasWidth, canvasHeight);
+    const selection = cropSelection();
+    if (!selection) return;
+    const [left, top, right, bottom] = selection
+      .map((edge, index) => edge * (index % 2 ? canvasHeight : canvasWidth) / 10000);
+    cropContext.fillStyle = '#0009';
+    cropContext.fillRect(0, 0, canvasWidth, top);
+    cropContext.fillRect(0, bottom, canvasWidth, canvasHeight - bottom);
+    cropContext.fillRect(0, top, left, bottom - top);
+    cropContext.fillRect(right, top, canvasWidth - right, bottom - top);
+    cropContext.strokeStyle = '#c4f68c';
+    cropContext.lineWidth = 3;
+    cropContext.strokeRect(left, top, right - left, bottom - top);
+    cropContext.fillStyle = '#c4f68c';
+    for (const px of [left, right]) {
+      for (const py of [top, bottom]) cropContext.fillRect(px - 6, py - 6, 12, 12);
+    }
   }
 
   function paintWhilePlaying() {
     frameRequest = null;
     paintFraming();
-    if (panel.open && !c.player.paused && draft?.framing) {
+    paintCropPicker();
+    timeline?.tick();
+    paintTimeline(c.player.currentTime);
+    if (panel.open && !c.player.paused && (!c.composite.hidden || timeline?.changed(draft))) {
       frameRequest = requestAnimationFrame(paintWhilePlaying);
     }
+  }
+
+  function paintTimeline(position) {
+    if (!timeline || !draft) return;
+    const height = draft.framing
+      ? (cameraBox() ? Math.floor(1920 * draft.framing.cameraHeight / 200) * 2 : 0)
+      : (draft.stacked ? 704 : 0);
+    timeline.paint(position, height);
   }
 
   async function json(path, data, options) {
@@ -255,7 +340,7 @@ function makeClipEditor() {
   }
 
   function refreshExportButton() {
-    c.export.disabled = draft.busy || (!draft.segments.length && draft.style === 'none' && !draft.framing) ||
+    c.export.disabled = draft.busy ||
       (draft.style !== 'none' && !captionRangeValid());
   }
 
@@ -269,6 +354,7 @@ function makeClipEditor() {
 
   function syncFrame() {
     if (!draft) return;
+    timeline?.tick();
     const position = pendingPosition ?? c.player.currentTime;
     c.seek.value = position;
     c.time.textContent = position.toLocaleString('ru', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' с';
@@ -284,14 +370,18 @@ function makeClipEditor() {
     c.preview.classList.toggle('split', segment?.mode === 'below');
     c.preview.classList.toggle('studio-split', compact);
     c.player.style.objectPosition = '50% ' + (segment?.clipY ?? 50) + '%';
-    c.composite.hidden = !draft.framing;
-    c.preview.classList.toggle('reframed', Boolean(draft.framing));
+    c.composite.hidden = !(draft.framing || (!c.cropPicker.hidden && draft.geometry?.original));
+    c.preview.classList.toggle('reframed', !c.composite.hidden);
     framingPreview = segment?.mode === 'below'
       ? {limit:clipHeight, offset:Math.floor((1920 - clipHeight) * (segment.clipY ?? 50) / 100)}
       : {limit:1920, offset:0};
     paintFraming();
-    if (frameRequest === null && !c.player.paused && draft.framing) paintWhilePlaying();
-    const fillForeground = !draft.framing && segment?.mode === 'below' && draft.fitBox;
+    paintCropPicker();
+    paintTimeline(position);
+    if (frameRequest === null && !c.player.paused && (!c.composite.hidden || timeline?.changed(draft))) {
+      frameRequest = requestAnimationFrame(paintWhilePlaying);
+    }
+    const fillForeground = c.composite.hidden && segment?.mode === 'below' && draft.fitBox;
     c.preview.classList.toggle('split-fit', Boolean(fillForeground));
     if (fillForeground) {
       const [x, y, width, height] = draft.fitBox;
@@ -481,7 +571,7 @@ function makeClipEditor() {
     const link = document.createElement('a');
     link.className = 'download';
     link.href = address + '?download=1';
-    link.textContent = 'Скачать отредактированный MP4';
+    link.textContent = 'Скачать MP4 · ' + result.size.join(' × ');
     const preview = document.createElement('a');
     preview.href = address;
     preview.target = '_blank';
@@ -624,46 +714,66 @@ function makeClipEditor() {
   });
   for (const [key, input] of Object.entries(framingInputs)) {
     input.addEventListener('input', () => {
-      const current = draft.framing || framingDefaults;
-      const movingScreen = key === 'screenX' || key === 'screenY';
-      const follow = !movingScreen && current.follow;
-      if (movingScreen && current.follow) draft.framingStatus = '';
-      updateFraming({...current, [key]:input.valueAsNumber, follow});
+      updateFraming({...(draft.framing || framingDefaults), [key]:input.valueAsNumber});
     });
   }
+  c.cropToggle.addEventListener('click', () => {
+    const show = c.cropPicker.hidden;
+    c.player.pause();
+    showCropPicker(show);
+    updatePlayerSource();
+    syncFrame();
+  });
+
+  function cropPointer(event) {
+    const bounds = c.cropCanvas.getBoundingClientRect();
+    return [clamp(Math.round((event.clientX - bounds.left) / bounds.width * 10000), 0, 10000),
+      clamp(Math.round((event.clientY - bounds.top) / bounds.height * 10000), 0, 10000)];
+  }
+
+  c.cropCanvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || c.player.readyState < 2) return;
+    c.player.pause();
+    const [x, y] = cropPointer(event);
+    const box = cropSelection();
+    const bounds = c.cropCanvas.getBoundingClientRect();
+    const horizontal = box ? [0, 2].find(i => Math.abs(x - box[i]) < 12 / bounds.width * 10000) : undefined;
+    const vertical = box ? [1, 3].find(i => Math.abs(y - box[i]) < 12 / bounds.height * 10000) : undefined;
+    const inside = box && x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
+    const kind = horizontal !== undefined && vertical !== undefined ? 'resize' : inside ? 'move' : 'draw';
+    cropDrag = {id:event.pointerId, x, y, box, kind, horizontal, vertical};
+    c.cropCanvas.setPointerCapture(event.pointerId);
+  });
+  c.cropCanvas.addEventListener('pointermove', event => {
+    if (!cropDrag || cropDrag.id !== event.pointerId) return;
+    const [x, y] = cropPointer(event);
+    const {x: startX, y: startY, box, kind, horizontal, vertical} = cropDrag;
+    let crop;
+    if (kind === 'resize') {
+      crop = [...box];
+      const minimum = 500;
+      crop[horizontal] = horizontal === 0 ? Math.min(x, box[2] - minimum) : Math.max(x, box[0] + minimum);
+      crop[vertical] = vertical === 1 ? Math.min(y, box[3] - minimum) : Math.max(y, box[1] + minimum);
+    } else if (kind === 'move') {
+      const dx = clamp(x - startX, -box[0], 10000 - box[2]);
+      const dy = clamp(y - startY, -box[1], 10000 - box[3]);
+      crop = [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy];
+    } else {
+      if (Math.abs(x - startX) < 500 || Math.abs(y - startY) < 500) return;
+      crop = [Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)];
+    }
+    const selection = cropSelection();
+    if (selection && crop.every((edge, index) => edge === selection[index])) return;
+    updateFraming({...(draft.framing || framingDefaults), cameraCrop:crop});
+  });
+  c.cropCanvas.addEventListener('lostpointercapture', () => { cropDrag = null; });
   c.resetFraming.addEventListener('click', () => {
-    draft.framingStatus = '';
+    showCropPicker(false);
     updateFraming(null);
   });
-  c.follow.addEventListener('click', async () => {
-    const edit = draft;
-    if (edit.framing?.follow) {
-      edit.framingStatus = '';
-      updateFraming({...edit.framing, follow:false});
-      return;
-    }
-    edit.tracking = true;
-    edit.framingStatus = 'Анализируем движение в клипе…';
-    renderFramingControls();
-    try {
-      const {points} = await json('/api/framing', '', {job:edit.job, clip:edit.clip});
-      if (draft !== edit || !panel.open) {
-        edit.framingStatus = '';
-        return;
-      }
-      if (!points.length) {
-        edit.framingStatus = 'Устойчивое движение не найдено. Выбери область ползунками.';
-        return;
-      }
-      edit.track = points;
-      edit.framingStatus = 'Кадр следует за движущимся объектом.';
-      updateFraming({...(edit.framing || framingDefaults), follow:true});
-    } catch (error) {
-      edit.framingStatus = error.message;
-    } finally {
-      edit.tracking = false;
-      if (draft === edit) renderFramingControls();
-    }
+  c.quality.addEventListener('change', () => {
+    draft.quality = c.quality.value;
+    changed();
   });
   c.player.addEventListener('loadedmetadata', () => {
     if (pendingPosition !== null) {
@@ -676,16 +786,25 @@ function makeClipEditor() {
   c.player.addEventListener('timeupdate', syncFrame);
   c.player.addEventListener('seeked', syncFrame);
   c.overlay.addEventListener('loadedmetadata', syncFrame);
-  c.player.addEventListener('pause', () => { c.play.textContent = 'Воспроизвести'; syncFrame(); });
+  c.player.addEventListener('pause', () => {
+    c.play.textContent = timeline?.isHolding() ? 'Пропустить паузу' : 'Воспроизвести';
+    syncFrame();
+  });
   c.player.addEventListener('play', () => { c.play.textContent = 'Пауза'; syncFrame(); });
-  c.play.addEventListener('click', () => c.player.paused ? void c.player.play().catch(() => {}) : c.player.pause());
+  c.play.addEventListener('click', () => {
+    if (timeline) timeline.play();
+    else if (c.player.paused) void c.player.play().catch(() => {});
+    else c.player.pause();
+  });
   c.seek.addEventListener('input', () => {
+    timeline?.seeked(c.seek.valueAsNumber);
     if (pendingPosition === null) c.player.currentTime = c.seek.valueAsNumber;
     else pendingPosition = c.seek.valueAsNumber;
     syncFrame();
   });
   c.close.addEventListener('click', () => panel.close());
   panel.addEventListener('close', () => {
+    timeline?.close();
     updateTitle(c.title.value.trim() || originalTitle);
     epoch++;
     if (frameRequest !== null) cancelAnimationFrame(frameRequest);
@@ -702,10 +821,12 @@ function makeClipEditor() {
     showSegments();
     c.status.textContent = 'Начинаем экспорт…';
     try {
-      const {id} = await json('/api/edits', '', {
-        job: edit.job, clip: edit.clip, segments: edit.segments, style: edit.style,
-        captions: edit.style === 'none' ? null : edit.captions, framing:edit.framing ?? null
-      });
+      const options = {
+        job: edit.job, clip: edit.clip, segments: edit.segments.map(item => ({...item})), style: edit.style,
+        quality:edit.quality, captions: edit.style === 'none' ? null : {...edit.captions}, framing:edit.framing ?? null
+      };
+      if (timeline?.changed(edit)) options.timeline = await timeline.payload(edit, image => json('/api/banner', image));
+      const {id} = await json('/api/edits', '', options);
       for (;;) {
         const result = await json('/api/edits/' + id);
         if (draft === edit) c.status.textContent = [result.status, result.warning].filter(Boolean).join(' ');
@@ -737,11 +858,13 @@ function makeClipEditor() {
     const key = id + '/' + clip.name;
     if (!clipEdits.has(key)) clipEdits.set(key, {
       job:id, clip:clip.name, duration:Math.round(clip.length * 100) / 100,
-      fitBox:clip.fit_box,
-      style:'none', assets:new Map(), segments:[], busy:false, revision:0,
+      fitBox:clip.fit_box, stacked:clip.layout === 'stack' && !clip.camera_fallback,
+      style:'none', quality:'fullhd', assets:new Map(), segments:[], busy:false, revision:0,
       captions:{start:0, end:Math.round(clip.length * 100) / 100, x:50, y:80, scale:100}
     });
     draft = clipEdits.get(key);
+    timeline?.open(draft);
+    showCropPicker(false);
     if (draft.description === undefined) {
       try { draft.description = sessionStorage.getItem('clipfinder-description:' + key) || ''; }
       catch { draft.description = ''; }

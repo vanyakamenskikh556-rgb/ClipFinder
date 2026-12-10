@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ClipFinder</title>
 <script>
-if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipFinder');
+if (location.protocol === 'file:') location.replace('http://localhost:8830/ClipFinder');
 </script>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -41,7 +41,12 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
       <option value="semantic">По смыслу речи</option>
       <option value="fast">Быстро · звук и кадр</option>
     </select></label>
-    <p class="hint" id="mode-hint">Запись проверяется блоками по 5 минут. При первом запуске скачиваются модели.</p>
+    <details class="session-box">
+      <summary>Повтор чата Twitch</summary>
+      <label>JSON из TwitchDownloader<input type="file" id="twitch-replay" accept=".json,application/json"></label>
+      <p class="hint">Необязательно. Выбери экспорт чата той же записи. Реакции помогают найти участки, которые стоит проверить по смыслу.</p>
+    </details>
+    <p class="hint" id="mode-hint">Первые клипы появятся после проверки выбранных участков. Поиск по остальной записи продолжится автоматически.</p>
     <div class="settings">
       <label>Длительность<select id="length" aria-describedby="length-hint"><option value="auto" selected>Авто</option><option value="15">15 секунд</option><option value="20">20 секунд</option><option value="25">25 секунд</option><option value="30">30 секунд</option><option value="custom">Указать своё время</option></select></label>
       <label>Клипов за подборку<select id="count"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select></label>
@@ -54,16 +59,14 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
     </select></label>
     <p class="hint" id="camera-hint">Укажи угол, если вебка в исходнике не находится автоматически.</p>
     <label id="custom-length-setting" class="search-mode" hidden>Длительность в секундах
-      <input id="custom-length" type="number" inputmode="numeric" min="1" max="120" step="1" disabled>
+      <input id="custom-length" type="number" inputmode="numeric" min="15" max="120" step="1" disabled>
     </label>
-    <p class="hint" id="length-hint">Авто выбирает границы момента. Максимум — 2 минуты.</p>
+    <p class="hint" id="length-hint">Авто выбирает границы момента. От 15 секунд до 2 минут.</p>
     <fieldset class="review-settings">
-      <legend>Оценка и фильтры</legend>
+      <legend>Оценка клипа</legend>
       <label class="review-score">Минимальная оценка из 100
         <input id="min-score" type="number" min="0" max="100" step="1" value="50" required>
       </label>
-      <label><input id="exclude-profanity" type="checkbox"> Пропускать клипы с матом</label>
-      <label><input id="exclude-adult" type="checkbox"> Пропускать клипы с признаками 18+</label>
     </fieldset>
     </div>
     </div>
@@ -72,6 +75,7 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
       <button class="primary" type="submit">Найти моменты</button>
     </div>
     <p id="status" role="status" aria-live="polite"></p>
+    <p id="twitch-replay-status" class="hint" aria-live="polite"></p>
   </form>
   <section id="results" hidden aria-labelledby="results-title">
     <div class="results-heading"><h2 id="results-title">Готовые клипы</h2><span id="results-count" class="result-count"></span></div>
@@ -92,9 +96,10 @@ if (location.protocol === 'file:') location.replace('http://localhost:8811/ClipF
       <p class="hint" id="caption-status" role="status">Отметь один или несколько клипов.</p>
     </div>
     <div id="clips"></div>
-    <button type="button" id="more" hidden>Создать ещё</button>
   </section>
+  <button type="button" id="more" hidden>Создать ещё</button>
 </main>
+<script src="/timeline.js"></script>
 <script src="/editor.js"></script>
 <script src="/clip-card.js"></script>
 <script>
@@ -142,6 +147,7 @@ async function follow({restoring = false} = {}) {
     if (!response.ok) throw new Error('Состояние задания недоступно.');
     const job = await response.json();
     statusLine.textContent = job.status;
+    updateText(byId('twitch-replay-status'), job.chat_status ?? '');
     for (; shown < job.clips.length; shown++) addClip(jobId, job.clips[shown], shown + 1);
     captionUI.sync(jobId, job);
     moreButton.hidden = !job.has_more;
@@ -173,6 +179,17 @@ async function start(source) {
   captionUI.reset();
   statusLine.textContent = source === 'file' ? 'Передаём файл…' : 'Запускаем обработку…';
   try {
+    const chat = byId('twitch-replay').files[0];
+    byId('twitch-replay-status').textContent = '';
+    if (chat) {
+      statusLine.textContent = 'Читаем повтор чата Twitch…';
+      const uploaded = await fetch('/api/twitch/replay', {
+        method:'POST', headers:{'X-ClipFinder':'1'}, body:chat
+      });
+      const replay = await uploaded.json();
+      if (!uploaded.ok) throw new Error(replay.error);
+      options.chat_replay = replay.id;
+    }
     const response = await fetch('/api/jobs', {
       method:'POST',
       headers:{'X-ClipFinder':'1','X-Clip-Options':clipOptionsHeader(options)},
@@ -234,7 +251,7 @@ urlInput.addEventListener('input', () => {
 });
 byId('mode').addEventListener('change', event => {
   byId('mode-hint').textContent = event.target.value === 'semantic'
-    ? 'Запись проверяется блоками по 5 минут. При первом запуске скачиваются модели.'
+    ? 'Первые клипы появятся после проверки выбранных участков. Поиск по остальной записи продолжится автоматически.'
     : 'Больше веса событиям в кадре и звуку. Подходит для геймплея без речи.';
 });
 

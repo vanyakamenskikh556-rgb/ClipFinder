@@ -61,6 +61,61 @@ function addClip(id, clip, index) {
   link.className = 'download';
   link.textContent = 'Скачать';
   link.setAttribute('aria-label', 'Скачать MP4 клипа ' + index);
+  const quality = document.createElement('label');
+  quality.className = 'clip-quality';
+  quality.textContent = 'Разрешение скачивания';
+  const resolution = document.createElement('select');
+  resolution.add(new Option('Full HD · 1080 × 1920', 'fullhd'));
+  resolution.add(new Option('Разрешение исходника', 'source'));
+  quality.append(resolution);
+  const qualityStatus = document.createElement('p');
+  qualityStatus.className = 'hint';
+  qualityStatus.setAttribute('role', 'status');
+  qualityStatus.hidden = true;
+  let sourceDownload = '';
+  let preparing = false;
+  resolution.addEventListener('change', () => {
+    link.href = (resolution.value === 'source' && sourceDownload) || address + '?download=1';
+    qualityStatus.hidden = true;
+  });
+  link.addEventListener('click', async event => {
+    if (resolution.value !== 'source' || sourceDownload) return;
+    event.preventDefault();
+    if (preparing) return;
+    preparing = true;
+    resolution.disabled = true;
+    qualityStatus.hidden = false;
+    qualityStatus.textContent = 'Готовим MP4 в разрешении исходника…';
+    try {
+      if (!await ready) throw new Error('Для этого разрешения открой обновлённый ClipFinder.');
+      const response = await fetch('/api/edits', {method:'POST', headers:{
+        'X-ClipFinder':'1', 'X-Clip-Options':clipOptionsHeader({job:id, clip:clip.name, quality:'source'})
+      }});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      const editAddress = '/api/edits/' + result.id;
+      for (;;) {
+        const statusResponse = await fetch(editAddress, {cache:'no-store'});
+        if (!statusResponse.ok) throw new Error('Статус экспорта недоступен.');
+        const status = await statusResponse.json();
+        if (status.state === 'error') throw new Error(status.status);
+        if (status.state === 'done') {
+          sourceDownload = editAddress + '/video?download=1';
+          link.href = sourceDownload;
+          resolution.options[1].textContent = 'Разрешение исходника · ' + status.size.join(' × ');
+          qualityStatus.textContent = 'MP4 готов. Ссылка скачивания активна.';
+          if (link.isConnected) link.click();
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1200));
+      }
+    } catch (error) {
+      qualityStatus.textContent = error.message;
+    } finally {
+      resolution.disabled = false;
+      preparing = false;
+    }
+  });
   const captionStatus = document.createElement('p');
   captionStatus.className = 'caption-card-status';
   const variants = document.createElement('div');
@@ -96,9 +151,14 @@ function addClip(id, clip, index) {
       badge.textContent = {detected, clear, unknown}[badge.dataset.result];
       review.append(badge);
     }
+    if (Number.isInteger(clip.chat_viewers)) {
+      const badge = document.createElement('span');
+      badge.textContent = 'Реакция чата · зрителей: ' + clip.chat_viewers;
+      review.append(badge);
+    }
     card.append(review);
   }
-  card.append(actions, captionStatus, variants);
+  card.append(quality, actions, qualityStatus, captionStatus, variants);
   const clips = document.getElementById('clips');
   clips.append(card);
   const count = document.getElementById('results-count');
@@ -115,8 +175,8 @@ function clipDuration(select, seconds, field, hint) {
     seconds.required = custom;
     if (hint) {
       hint.textContent = custom
-        ? 'От 1 до 120 секунд. Монтаж идёт по порядку, чтобы уложиться в указанное время.'
-        : 'Авто выбирает границы момента. Максимум — 2 минуты.';
+        ? 'От 15 до 120 секунд. Монтаж идёт по порядку, чтобы уложиться в указанное время.'
+        : 'Авто выбирает границы момента. От 15 секунд до 2 минут.';
     }
   }
   select.addEventListener('change', () => update());
@@ -131,21 +191,18 @@ function clipDuration(select, seconds, field, hint) {
 }
 
 function clipReviewOptions() {
-  const input = id => document.getElementById(id);
-  return {min_score: input('min-score').valueAsNumber,
-    exclude_profanity: input('exclude-profanity').checked,
-    exclude_adult: input('exclude-adult').checked};
+  return {min_score: document.getElementById('min-score').valueAsNumber};
 }
 
 async function currentClipFinder(note, destination) {
   try {
     const response = await fetch('/api/version', {cache: 'no-store'});
-    if (response.ok && (await response.json()).version === 17) return true;
+    if (response.ok && (await response.json()).version === 24) return true;
   } catch {
     // The local backend may have been closed while the tab remained open.
   }
   const link = document.createElement('a');
-  const updatedOrigin = 'http://localhost:8811';
+  const updatedOrigin = 'http://localhost:8830';
   link.href = updatedOrigin + destination;
   for (const nav of document.querySelectorAll('.topbar .nav-link')) {
     nav.href = updatedOrigin + new URL(nav.href).pathname;

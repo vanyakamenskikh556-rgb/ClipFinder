@@ -4,12 +4,14 @@ import math
 import os
 import re
 import subprocess
+import threading
 import wave
 from heapq import nlargest
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from runtime import default_model_cache
+from twitch_chat import peak_for
 
 POSITIVE = (
     ("Неожиданный финал", "Короткая смешная история с завязкой и неожиданной концовкой. Ожидание оборачивается абсурдным результатом."),
@@ -54,6 +56,7 @@ MODEL_FILES = {
     ),
 }
 THREADS = min(os.cpu_count() or 2, 4)
+MODEL_CACHE_LOCK = threading.Lock()
 MAX_CLIP_SECONDS = 120
 ANALYSIS_SECONDS = 300
 BOUNDARY_CONTEXT = 18
@@ -110,6 +113,11 @@ def analysis_blocks(duration):
         yield max(0, start - BOUNDARY_CONTEXT), min(duration, start + ANALYSIS_SECONDS + BOUNDARY_CONTEXT)
 
 def model_files(name):
+    with MODEL_CACHE_LOCK:
+        return ensure_model_files(name)
+
+
+def ensure_model_files(name):
     cache = Path(os.environ.get("CLIP_MODEL_CACHE") or default_model_cache())
     directory = cache / name
     repo, revision, files = MODEL_FILES[name]
@@ -229,11 +237,18 @@ def speech_segments(model, audio):
             yield words
 
 
-def read_lines(model, audio, offset):
+def read_lines(model, audio, offset, *, recognized=None, on_progress=None):
     lines = []
     group = []
+    reported = 0
     for words in speech_segments(model, audio):
+        elapsed = int(words[-1].end)
+        if on_progress and elapsed >= reported + 10:
+            on_progress(elapsed)
+            reported = elapsed
         for word in words:
+            if recognized is not None:
+                recognized.append((offset + (word.start + word.end) / 2, word.word.strip()))
             if group and (word.start - group[-1].end > .65 or group[-1].word.rstrip().endswith((".", "!", "?"))):
                 lines.append(Line(float(offset + group[0].start), float(offset + group[-1].end),
                                   "".join(item.word for item in group).strip()))
@@ -354,7 +369,7 @@ def sustained_activity(sound, motion, start, end):
     return sum(strongest) / max(1, len(strongest)) / 3
 
 
-def rank_candidates(candidates, sound, motion, count, fast=False, strict_live=False):
+def rank_candidates(candidates, sound, motion, count, fast=False, strict_live=False, chat=()):
     if not candidates:
         return []
     references = reference_vectors()
@@ -394,6 +409,10 @@ def rank_candidates(candidates, sound, motion, count, fast=False, strict_live=Fa
         payoff = sustained_activity(sound, motion, max(candidate.start, candidate.payoff.start - 2), end)
         score = (.55 * margin + .30 * ending_margin + .15 * opening_margin + candidate.delivery
                  + (.031 if fast else .018) * (.38 * activity + .62 * payoff))
+        reaction = peak_for(chat, max(candidate.start, candidate.payoff.start - 10), end)
+        if reaction:
+            # Only stories that passed both semantic checks reach this point.
+            score += min(.012, .0015 * (reaction.reactions + reaction.viewers))
         ranked.append((score, index, theme))
     selected = []
     for score, index, theme in sorted(ranked, reverse=True):
@@ -423,7 +442,7 @@ def opening_reference_vectors():
 
 
 def find_highlights(path, ffmpeg, duration, sound, motion, length, count, progress,
-                    complete=False, fast=False, regions=None, strict_live=False, phase=None):
+                    complete=False, fast=False, regions=None, strict_live=False, phase=None, recognized=None, chat=()):
     if not any(sound):
         return None
     if phase:
@@ -442,10 +461,13 @@ def find_highlights(path, ffmpeg, duration, sound, motion, length, count, progre
     wav = path.parent / "speech.wav"
     try:
         for index, (start, end) in enumerate(regions, 1):
-            progress(f"Распознаём речь · {index} из {len(regions)} участков…")
+            label = f"Распознаём речь · {index} из {len(regions)}"
+            progress(label + "…")
             ffmpeg("-v", "error", "-y", "-ss", start, "-i", path, "-t", end - start,
                    "-vn", "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", wav)
-            lines = read_lines(model, wav, start)
+            def speech_progress(seconds):
+                progress(f"{label} · {seconds} из {math.ceil(end - start)} с")
+            lines = read_lines(model, wav, start, recognized=recognized, on_progress=speech_progress)
             heard_speech |= bool(lines)
             if complete:
                 candidates.extend(story_candidates(lines, (start, end), target))
@@ -458,4 +480,4 @@ def find_highlights(path, ffmpeg, duration, sound, motion, length, count, progre
     progress("Сравниваем сюжеты и убираем повторы…")
     if not heard_speech:
         return None
-    return rank_candidates(list(dict.fromkeys(candidates)), sound, motion, count, fast, strict_live)
+    return rank_candidates(list(dict.fromkeys(candidates)), sound, motion, count, fast, strict_live, chat)
