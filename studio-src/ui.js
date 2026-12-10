@@ -18,7 +18,7 @@ const modeParameters={
   orbit:[['ribbon','Длина яркого следа',.7,4,.1,' с']],
 };
 let settings, player, time=0, frameTime=0, running=true, audio=null, audioOffset=0;
-let job, resultUrl, pendingUse;
+let job, resultUrl, pendingUse, previewFrame=0;
 let plan, planTimer, sampleEnd=null, seekFrame=0, seekToken=0, seeking=false, displayed=-1;
 const studioParams=new URLSearchParams(location.search);
 const embedded=window.parent!==window&&studioParams.get('editor')==='1';
@@ -58,6 +58,7 @@ function resetPreview(clear=true) {
   running=true;
   get('play').textContent='Пауза';
   renderAt(0);
+  schedulePreview();
 }
 
 function currentReel() {
@@ -221,6 +222,7 @@ async function seekTo(position) {
   renderAt(time);
   audioOffset=player.events.length;
   seeking=false;
+  schedulePreview();
   return true;
 }
 
@@ -404,10 +406,14 @@ function playNote(pitch) {
   scheduleNote(audio,audio.destination,pitch,audio.currentTime);
 }
 
+function schedulePreview() {
+  if(!previewFrame&&!job&&running&&!seeking&&!document.hidden) previewFrame=requestAnimationFrame(preview);
+}
+
 function preview(now) {
-  requestAnimationFrame(preview);
+  previewFrame=0;
   if(job||!running||seeking||document.hidden) {frameTime=0;return;}
-  if(frameTime&&now-frameTime<14) return;
+  if(frameTime&&now-frameTime<14) {schedulePreview();return;}
   if(frameTime) time=Math.min(sampleEnd??settings.duration,time+(now-frameTime)/1000);
   frameTime=now;
   renderAt(time,time>=(sampleEnd??settings.duration));
@@ -420,7 +426,13 @@ function preview(now) {
     sampleEnd=null;
     get('play').textContent=time>=settings.duration?'Повторить':'Продолжить';
   }
+  schedulePreview();
 }
+
+document.addEventListener('visibilitychange',()=>{
+  frameTime=0;
+  schedulePreview();
+});
 
 get('restart').addEventListener('click',()=>resetPreview(false));
 get('play').addEventListener('click',()=>{
@@ -428,6 +440,7 @@ get('play').addEventListener('click',()=>{
   running=!running;
   frameTime=0;
   get('play').textContent=running?'Пауза':'Продолжить';
+  schedulePreview();
 });
 get('seek').addEventListener('input',()=>{
   running=false;
@@ -444,6 +457,7 @@ get('sample').addEventListener('click',async()=>{
   sampleEnd=start+3;
   running=true;
   get('play').textContent='Пауза';
+  schedulePreview();
 });
 get('new-seed').addEventListener('click',()=>{
   settings.seed=(settings.seed+1+Math.floor(Math.random()*9999998)-1)%9999999+1;
@@ -580,7 +594,7 @@ if(embedded) {
 } else try {applySavedColors(JSON.parse(localStorage.getItem(paletteKey)));} catch {}
 selectMode(embedded?'ring':'paint');
 resizePreview();
-requestAnimationFrame(preview);
+schedulePreview();
 
 function renderPoster(index=0) {
   const mode=MODES[index];
