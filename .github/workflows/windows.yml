@@ -10,12 +10,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,9 +30,19 @@ jobs:
       - name: Build ClipFinder.exe
         run: python build_windows.py
       - name: Check Windows media and startup
-        run: python windows_smoke.py dist/ClipFinder/ClipFinder.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ClipFinder-Windows-x64
-          path: dist/ClipFinder/
-          if-no-files-found: error
+        run: python windows_smoke.py dist/ClipFinder.exe
+      - name: Publish standalone Windows executable
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "windows-" + $env:GITHUB_SHA.Substring(0, 12)
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist/ClipFinder.exe --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag dist/ClipFinder.exe --target $env:GITHUB_SHA --prerelease --title "ClipFinder Windows x64 ($tag)" --notes "Standalone Windows x64 executable. Download ClipFinder.exe." --repo $env:GITHUB_REPOSITORY
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
